@@ -48,6 +48,27 @@ function getAllowedOrigin(ctx: Helix.UniversalContext): string | undefined {
   return undefined;
 }
 
+function isAllowedUrl(ctx: Helix.UniversalContext, url: URL): boolean {
+  const { content } = ctx.attributes;
+  if (url.username || url.password) {
+    return false;
+  }
+  if (content.localMode && content.origin && url.origin === new URL(content.origin).origin) {
+    return url.protocol === new URL(content.origin).protocol;
+  }
+  if (url.protocol !== 'https:') {
+    return false;
+  }
+  if (url.hostname === 'raw.githubusercontent.com' || url.origin === 'https://api.redocly.com') {
+    return true;
+  }
+  const publicOrigin = getAllowedOrigin(ctx);
+  if (publicOrigin && url.origin === new URL(publicOrigin).origin) {
+    return true;
+  }
+  return false;
+}
+
 function resolveSpecUrl(ctx: Helix.UniversalContext, src: string): URL {
   const { content } = ctx.attributes;
   const source = src.trim();
@@ -55,9 +76,7 @@ function resolveSpecUrl(ctx: Helix.UniversalContext, src: string): URL {
 
   if (/^https?:\/\//i.test(source)) {
     const url = new URL(source);
-    const isRawGithub = url.protocol === 'https:' && url.hostname === 'raw.githubusercontent.com';
-    const isAllowedOrigin = publicOrigin && url.origin === new URL(publicOrigin).origin;
-    if (url.username || url.password || (!isRawGithub && !isAllowedOrigin)) {
+    if (!isAllowedUrl(ctx, url)) {
       throw new Error(`OpenAPI URL host is not allowed: ${url.origin}`);
     }
     return url;
@@ -132,24 +151,6 @@ function resolveSpecUrl(ctx: Helix.UniversalContext, src: string): URL {
   return new URL(
     `https://raw.githubusercontent.com/${owner}/${repo}/${branch}${resourcePath}`,
   );
-}
-
-function isAllowedUrl(ctx: Helix.UniversalContext, url: URL): boolean {
-  const { content } = ctx.attributes;
-  if (content.localMode && content.origin && url.origin === new URL(content.origin).origin) {
-    return url.protocol === new URL(content.origin).protocol;
-  }
-  if (url.protocol !== 'https:') {
-    return false;
-  }
-  if (url.hostname === 'raw.githubusercontent.com') {
-    return true;
-  }
-  const publicOrigin = getAllowedOrigin(ctx);
-  if (publicOrigin && url.origin === new URL(publicOrigin).origin) {
-    return true;
-  }
-  return false;
 }
 
 async function fetchText(

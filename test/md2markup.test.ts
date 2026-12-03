@@ -204,6 +204,44 @@ components:
     expect(html).to.contain('data-src=/firefly-services/docs/firefly-api/firefly-api.json');
   });
 
+  it('embeds specs from the HTTPS Redocly registry and preserves the query string', async () => {
+    const specUrl = 'https://api.redocly.com/registry/bundle/adobe-developers/AEM-sites/stable/openapi.yaml?branch=prod';
+    const source = 'openapi: 3.0.3\ninfo:\n  title: AEM Sites API\npaths: {}\n';
+    ctx.attributes.content.md = `<RedoclyAPIBlock src="${specUrl}" />`;
+
+    let fetchedUrl = '';
+    const html = await md2markup(ctx, (input: string | URL | Request) => {
+      fetchedUrl = String(input);
+      return Promise.resolve(new Response(source));
+    });
+
+    expect(fetchedUrl).to.equal(specUrl);
+    expect(html).to.contain('title: AEM Sites API');
+    expect(html).to.contain(`data-src=${specUrl}`);
+  });
+
+  it('rejects insecure, lookalike, non-default port, and credentialed Redocly URLs', async () => {
+    const urls = [
+      'http://api.redocly.com/registry/openapi.yaml',
+      'https://api.redocly.com.attacker.example/registry/openapi.yaml',
+      'https://api.redocly.com:8443/registry/openapi.yaml',
+      'https://user:password@api.redocly.com/registry/openapi.yaml',
+    ];
+    ctx.attributes.content.md = urls
+      .map((url) => `<RedoclyAPIBlock src="${url}" />`)
+      .join('\n\n');
+
+    const fetchedUrls: string[] = [];
+    const html = await md2markup(ctx, (input: string | URL | Request) => {
+      fetchedUrls.push(String(input));
+      return Promise.resolve(new Response('openapi: 3.0.0\npaths: {}\n'));
+    });
+
+    expect(fetchedUrls).to.have.length(0);
+    expect(html).not.to.contain('<noscript>');
+    urls.forEach((url) => expect(html).to.contain(`data-src=${url}`));
+  });
+
   it('leaves the Redocly block unchanged when spec fetching fails', async () => {
     ctx.attributes.content.md = '<RedoclyAPIBlock src="../../assets/missing.yaml" />';
     ctx.attributes.content.root = '/src/pages';
