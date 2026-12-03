@@ -35,6 +35,12 @@ export const DEFAULT_CONTEXT = (
       suffix: '',
     },
     attributes: {},
+    log: {
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: () => {},
+    },
     ...overrides,
   } as unknown as Helix.UniversalContext;
 };
