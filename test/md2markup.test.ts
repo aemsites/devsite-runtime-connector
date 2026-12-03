@@ -23,7 +23,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 describe('md2markup', () => {
   let ctx: Helix.UniversalContext;
   beforeEach(() => {
-    ctx = DEFAULT_CONTEXT({ attributes: { content: {} } });
+    ctx = DEFAULT_CONTEXT({
+      attributes: {
+        content: {
+          owner: 'example',
+          repo: 'docs',
+          branch: 'main',
+          pathprefix: '/docs',
+          localMode: false,
+          origin: 'https://raw.githubusercontent.com',
+        },
+      },
+    });
   });
 
   async function runTest(name: string, root: string = '/src/pages/rest', suffix: string = '/test.md') {
@@ -33,8 +44,8 @@ describe('md2markup', () => {
     ctx.attributes.content.md = await fs.readFile(path.resolve(__dirname, 'fixtures', `${name}.md`), 'utf-8');
     const expected = await fs.readFile(path.resolve(__dirname, 'fixtures', `${name}.html`), 'utf-8');
     const html = md2markup(ctx);
-    // console.log(html);
-    expect(minifyHtml(html)).to.equal(minifyHtml(expected));
+    const mainOnly = !expected.includes('<!DOCTYPE html>');
+    expect(minifyHtml(html, mainOnly)).to.equal(minifyHtml(expected, mainOnly));
   }
 
   it('should convert markdown to markup (simple)', async () => {
