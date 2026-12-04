@@ -24,16 +24,13 @@ describe('md2markup', () => {
   let ctx: Helix.UniversalContext;
   beforeEach(() => {
     ctx = DEFAULT_CONTEXT({
-      attributes: {
-        content: {
-          owner: 'example',
-          repo: 'docs',
-          branch: 'main',
-          pathprefix: '/docs',
-          localMode: false,
-          origin: 'https://raw.githubusercontent.com',
-        },
+      log: {
+        debug: () => {},
+        info: () => {},
+        warn: () => {},
+        error: () => {},
       },
+      attributes: { content: {} },
     });
   });
 
@@ -44,8 +41,8 @@ describe('md2markup', () => {
     ctx.attributes.content.md = await fs.readFile(path.resolve(__dirname, 'fixtures', `${name}.md`), 'utf-8');
     const expected = await fs.readFile(path.resolve(__dirname, 'fixtures', `${name}.html`), 'utf-8');
     const html = await md2markup(ctx);
-    const mainOnly = !expected.includes('<!DOCTYPE html>');
-    expect(minifyHtml(html, mainOnly)).to.equal(minifyHtml(expected, mainOnly));
+    // console.log(html);
+    expect(minifyHtml(html)).to.equal(minifyHtml(expected));
   }
 
   it('should convert markdown to markup (simple)', async () => {

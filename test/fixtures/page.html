@@ -1,137 +1,131 @@
 <!DOCTYPE html>
 <html>
-  <head>
-    <title>Manage company users</title>
-    <meta name="description" content="Manage which companies a user belongs to">
-    <meta name="keywords" content="B2B, REST">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="source" content="github">
-    <meta name="pathprefix" content="/docs">
-    <meta name="githubblobpath" content="https://github.com/example/docs/blob/main/src/pages/rest/b2b/company-users.md">
-    <meta name="template" content="documentation">
-  </head>
-  <body>
-    <header></header>
-    <main>
-<div>
-<h1 id="manage-company-users">Manage company users</h1>
-<p>A company user is a customer (buyer) that is assigned extended attributes that identify the company the user belongs to. Use the <code>POST /V1/customers</code> call, which is included with {{Vars.sitedatavarce}} and {{Vars.sitedatavaree}}, to create the user. After the user is created, you can use the <code>PUT /V1/customers/:customer_id</code> call to set their company data with the <code>company_attributes</code> extended attributes.</p>
-<div class="inlinealert info">
-  <div>
+
+<head>
+  <title>Manage company users</title>
+  <link rel="canonical"
+    href="https://main--commerce-webapi-test--aemsites.hlx.page/commerce/webapi/rest/b2b/company-users">
+  <meta name="description" content="Manage which companies a user belongs to">
+  <meta name="keywords" content="B2B, REST">
+  <meta property="og:title" content="Manage company users">
+  <meta property="og:description" content="Manage which companies a user belongs to">
+  <meta property="og:url"
+    content="https://main--commerce-webapi-test--aemsites.hlx.page/commerce/webapi/rest/b2b/company-users">
+  <meta property="og:image"
+    content="https://main--commerce-webapi-test--aemsites.hlx.page/default-meta-image.png?width=1200&#x26;format=pjpg&#x26;optimize=medium">
+  <meta property="og:image:secure_url"
+    content="https://main--commerce-webapi-test--aemsites.hlx.page/default-meta-image.png?width=1200&#x26;format=pjpg&#x26;optimize=medium">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Manage company users">
+  <meta name="twitter:description" content="Manage which companies a user belongs to">
+  <meta name="twitter:image"
+    content="https://main--commerce-webapi-test--aemsites.hlx.page/default-meta-image.png?width=1200&#x26;format=pjpg&#x26;optimize=medium">
+  <meta name="edition" content="ee">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="/scripts/aem.js" type="module"></script>
+  <script src="/scripts/scripts.js" type="module"></script>
+  <link rel="stylesheet" href="/styles/styles.css">
+</head>
+
+<body>
+  <header></header>
+  <main>
     <div>
-      <pre><code>data-variant=info
+      <h1>Manage company users</h1>
+      <p>A company user is a customer (buyer) that is assigned extended attributes that identify the company the user
+        belongs to. Use the <code>POST /V1/customers</code> call, which is included with {{Vars.sitedatavarce}} and
+        {{Vars.sitedatavaree}}, to create the user. After the user is created, you can use the
+        <code>PUT /V1/customers/:customer_id</code> call to set their company data with the
+        <code>company_attributes</code> extended attributes.
+      </p>
+      <div class="inlinealert info">
+        <div>
+          <div>This topic discusses only the features of the <code>customerCustomerRepositoryV1</code> service that are
+            specific to B2B. See <a href="/tutorials/orders/order-create-customer">Create a customer</a> for an example
+            of creating a standard customer.</div>
+        </div>
+      </div>
+      <h2>Managing company users with REST</h2>
+      <p>This section describes the REST endpoints used to manage company users.</p>
+      <p><strong>Service Name:</strong></p>
+      <p><code>customerCustomerRepositoryV1</code></p>
+      <p><strong>REST Endpoints:</strong></p>
+      <pre><code>POST /V1/customers/ 
+PUT /V1/customers/:customerId 
 </code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <pre><code>data-slots=text
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>This topic discusses only the features of the <code>customerCustomerRepositoryV1</code> service that are specific to B2B. See <a href="/docs/rest/tutorials/orders/order-create-customer">Create a customer</a> for an example of creating a standard customer.</div>
-  </div>
-</div>
-<h2 id="managing-company-users-with-rest">Managing company users with REST</h2>
-<p>This section describes the REST endpoints used to manage company users.</p>
-<p><strong>Service Name:</strong></p>
-<p><code>customerCustomerRepositoryV1</code></p>
-<p><strong>REST Endpoints:</strong></p>
-<pre><code class="language-terminal">POST /V1/customers/
-PUT /V1/customers/:customerId
-</code></pre>
-<p><strong>Company user parameters:</strong></p>
-<p>The following table lists the parameters that can be used to set company data for a user.</p>
-<div class="table">
-  <div>
-    <div>Name</div>
-    <div>Description</div>
-    <div>Format</div>
-    <div>Requirements</div>
-  </div>
-  <div>
-    <div><code>customer_id</code></div>
-    <div>System-generated customer ID.</div>
-    <div>integer</div>
-    <div>Not applicable for create operations.</div>
-  </div>
-  <div>
-    <div><code>company_id</code></div>
-    <div>System-generated company ID.</div>
-    <div>integer</div>
-    <div>Required to create or update a company user.</div>
-  </div>
-  <div>
-    <div><code>job_title</code></div>
-    <div>A string that describes the company user's responsibilities.</div>
-    <div>string</div>
-    <div>Required to create or update a company.</div>
-  </div>
-  <div>
-    <div><code>status</code></div>
-    <div>Indicates whether the company user is active or inactive</div>
-    <div>integer</div>
-    <div><code>0</code> - inactive; <code>1</code> - active</div>
-  </div>
-  <div>
-    <div><code>telephone</code></div>
-    <div>Telephone number</div>
-    <div>string</div>
-    <div>Required to create a company user.</div>
-  </div>
-</div>
-<h3 id="create-a-company-user">Create a company user</h3>
-<p>The <code>POST /V1/customers</code> call creates an Adobe Commerce customer. B2B extends the <code>customerAccountManagementV1</code> service so that you can create a company user.</p>
-<p><strong>Sample Usage:</strong></p>
-<p><code>POST &#x3C;host>/rest/&#x3C;store_code>/V1/customers</code></p>
-<p>First, create the standard customer. Their <code>company_id</code> will initially be set to <code>0</code>.</p>
-<div class="codeblock tabs">
-  <div>
-    <div>
-      <pre><code>data-slots=heading, code
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <pre><code>data-variant=tabs
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <pre><code>data-repeat=2
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <pre><code>data-languages=JSON, JSON
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <h4 id="payload">Payload</h4>
-    </div>
-    <div>
-      <pre><code class="language-json">{
+      <p><strong>Company user parameters:</strong></p>
+      <p>The following table lists the parameters that can be used to set company data for a user.</p>
+      <div class="table">
+        <div>
+          <div>Name</div>
+          <div>Description</div>
+          <div>Format</div>
+          <div>Requirements</div>
+        </div>
+        <div>
+          <div><code>customer_id</code></div>
+          <div>System-generated customer ID.</div>
+          <div>integer</div>
+          <div>Not applicable for create operations.</div>
+        </div>
+        <div>
+          <div><code>company_id</code></div>
+          <div>System-generated company ID.</div>
+          <div>integer</div>
+          <div>Required to create or update a company user.</div>
+        </div>
+        <div>
+          <div><code>job_title</code></div>
+          <div>A string that describes the company user's responsibilities.</div>
+          <div>string</div>
+          <div>Required to create or update a company.</div>
+        </div>
+        <div>
+          <div><code>status</code></div>
+          <div>Indicates whether the company user is active or inactive</div>
+          <div>integer</div>
+          <div><code>0</code> - inactive; <code>1</code> - active</div>
+        </div>
+        <div>
+          <div><code>telephone</code></div>
+          <div>Telephone number</div>
+          <div>string</div>
+          <div>Required to create a company user.</div>
+        </div>
+      </div>
+      <h3>Create a company user</h3>
+      <p>The <code>POST /V1/customers</code> call creates an Adobe Commerce customer. B2B extends the
+        <code>customerAccountManagementV1</code> service so that you can create a company user.
+      </p>
+      <p><strong>Sample Usage:</strong></p>
+      <p><code>POST &#x3C;host>/rest/&#x3C;store_code>/V1/customers</code></p>
+      <p>First, create the standard customer. Their <code>company_id</code> will initially be set to <code>0</code>.</p>
+      <div class="codeblock tabs">
+        <div>
+          <div>
+            <h4>Payload</h4>
+          </div>
+        </div>
+        <div>
+          <div>
+            <pre><code>{
   "customer": {
     "email": "mshaw@example.com",
     "firstname": "Melanie",
     "lastname": "Shaw"
-  }
-}
+  } 
+} 
 </code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <h4 id="response">Response</h4>
-    </div>
-    <div>
-      <pre><code class="language-json">{
+          </div>
+        </div>
+        <div>
+          <div>
+            <h4>Response</h4>
+          </div>
+        </div>
+        <div>
+          <div>
+            <pre><code>{
   "id": 13,
   "group_id": 1,
   "created_at": "2017-05-18 16:47:44",
@@ -148,50 +142,31 @@ PUT /V1/customers/:customerId
     "company_attributes": {
       "customer_id": 13,
       "company_id": 0
-    }
-  }
-}
+    } 
+  } 
+} 
 </code></pre>
-    </div>
-  </div>
-</div>
-<p>If you create a user from the admin dashboard, you can also set their company data at the same time.</p>
-<h3 id="modify-a-company-user">Modify a company user</h3>
-<p>The following example assigns the user to a company, sets their status to inactive and also sets their <code>job_title</code> and <code>telephone</code>.</p>
-<p>If you change the <code>status</code> to inactive, the account is locked. If the company user has child users, the system re-assigns the child users to the parent of the deactivated user.</p>
-<p><strong>Sample Usage:</strong></p>
-<p><code>PUT &#x3C;host>/rest/&#x3C;store_code>/V1/customers/13</code></p>
-<div class="codeblock tabs">
-  <div>
-    <div>
-      <pre><code>data-slots=heading, code
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <pre><code>data-variant=tabs
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <pre><code>data-repeat=2
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <pre><code>data-languages=JSON, JSON
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <h4 id="payload">Payload</h4>
-    </div>
-    <div>
-      <pre><code class="language-json">{
+          </div>
+        </div>
+      </div>
+      <p>If you create a user from the admin dashboard, you can also set their company data at the same time.</p>
+      <h3>Modify a company user</h3>
+      <p>The following example assigns the user to a company, sets their status to inactive and also sets their
+        <code>job_title</code> and <code>telephone</code>.
+      </p>
+      <p>If you change the <code>status</code> to inactive, the account is locked. If the company user has child users,
+        the system re-assigns the child users to the parent of the deactivated user.</p>
+      <p><strong>Sample Usage:</strong></p>
+      <p><code>PUT &#x3C;host>/rest/&#x3C;store_code>/V1/customers/13</code></p>
+      <div class="codeblock tabs">
+        <div>
+          <div>
+            <h4>Payload</h4>
+          </div>
+        </div>
+        <div>
+          <div>
+            <pre><code>{
   "customer": {
     "id": 13,
     "email": "mshaw@example.com",
@@ -204,19 +179,21 @@ PUT /V1/customers/:customerId
         "status": 0,
         "job_title": "Sales Rep",
         "telephone": "512-555-3322"
-        }
-      }
-  }
-}
+        } 
+      } 
+  } 
+} 
 </code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <h4 id="response">Response</h4>
-    </div>
-    <div>
-      <pre><code class="language-json">{
+          </div>
+        </div>
+        <div>
+          <div>
+            <h4>Response</h4>
+          </div>
+        </div>
+        <div>
+          <div>
+            <pre><code>{
   "id": 13,
   "group_id": 1,
   "created_at": "2017-05-18 16:47:44",
@@ -238,63 +215,48 @@ PUT /V1/customers/:customerId
       "telephone": "512-555-3322"
     },
     "is_subscribed": false
-  }
-}
+  } 
+} 
 </code></pre>
-    </div>
-  </div>
-</div>
-<h3 id="delete-a-company-user">Delete a company user</h3>
-<p>If the specified company user has child users, the system re-assigns the child users to the parent of the deleted user. The user account is deleted from Commerce with all of its content, except quotes and orders. The user's orders and quotes remain visible to the seller.</p>
-<p>Commerce locks the deleted user's quotes and changes their status to Closed. The system does not allow to make changes on such quotes.</p>
-<p><strong>Sample Usage:</strong></p>
-<p><code>DELETE &#x3C;host>/rest/&#x3C;store_code>/V1/customers/13</code></p>
-<div class="codeblock tabs">
-  <div>
-    <div>
-      <pre><code>data-slots=heading, code
+          </div>
+        </div>
+      </div>
+      <h3>Delete a company user</h3>
+      <p>If the specified company user has child users, the system re-assigns the child users to the parent of the
+        deleted user. The user account is deleted from Commerce with all of its content, except quotes and orders. The
+        user's orders and quotes remain visible to the seller.</p>
+      <p>Commerce locks the deleted user's quotes and changes their status to Closed. The system does not allow to make
+        changes on such quotes.</p>
+      <p><strong>Sample Usage:</strong></p>
+      <p><code>DELETE &#x3C;host>/rest/&#x3C;store_code>/V1/customers/13</code></p>
+      <div class="codeblock tabs">
+        <div>
+          <div>
+            <h4>Payload</h4>
+          </div>
+        </div>
+        <div>
+          <div>
+            <pre><code>// Not applicable 
 </code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <pre><code>data-variant=tabs
+          </div>
+        </div>
+        <div>
+          <div>
+            <h4>Response</h4>
+          </div>
+        </div>
+        <div>
+          <div>
+            <pre><code>// `true`, indicating the request was successful 
+
 </code></pre>
+          </div>
+        </div>
+      </div>
     </div>
-  </div>
-  <div>
-    <div>
-      <pre><code>data-repeat=2
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <pre><code>data-languages=JSON, JSON
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <h4 id="payload">Payload</h4>
-    </div>
-    <div>
-      <pre><code class="language-json">// Not applicable
-</code></pre>
-    </div>
-  </div>
-  <div>
-    <div>
-      <h4 id="response">Response</h4>
-    </div>
-    <div>
-      <pre><code class="language-json">// `true`, indicating the request was successful
-</code></pre>
-    </div>
-  </div>
-</div>
-</div>
-    </main>
-    <footer></footer>
-  </body>
+  </main>
+  <footer></footer>
+</body>
+
 </html>
