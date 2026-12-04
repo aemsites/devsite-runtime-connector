@@ -1,0 +1,80 @@
+name: Deploy Stage
+on:
+  push:
+    branches:
+      - stage
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-stage
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Use Node.js LTS (Krypton)
+        uses: actions/setup-node@v6
+        with:
+          node-version: "lts/krypton"
+      - run: npm ci
+      - run: npm test
+
+  deploy:
+    name: Deploy existing Stage connector
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.ref == 'refs/heads/stage' && github.repository == 'aemsites/devsite-runtime-connector'
+    env:
+      AIO_RUNTIME_NAMESPACE: 53444-devsiteapp-stage
+      AIO_RUNTIME_APIHOST: https://adobeioruntime.net
+      AIO_RUNTIME_AUTH: ${{ secrets.DEVSITE_STAGE_RUNTIME_AUTH }}
+      AIO_PROJECT_ID: "4566206088345806961"
+      AIO_PROJECT_NAME: DevsiteApp
+      AIO_PROJECT_ORG_ID: "53444"
+      AIO_PROJECT_ORG_IMS__ORG__ID: BA3E5257595416580A495C6D@AdobeOrg
+      AIO_PROJECT_WORKSPACE_ID: "4566206088345859753"
+      AIO_PROJECT_WORKSPACE_NAME: Stage
+    steps:
+      - uses: actions/checkout@v6
+      - name: Use Node.js LTS (Krypton)
+        uses: actions/setup-node@v6
+        with:
+          node-version: "lts/krypton"
+      - name: Check Stage configuration
+        env:
+          CLIENT_ID: ${{ secrets.DEVSITE_STAGE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.DEVSITE_STAGE_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          assert.equal(process.env.GITHUB_REF, 'refs/heads/stage');
+          assert.equal(process.env.AIO_RUNTIME_NAMESPACE, '53444-devsiteapp-stage');
+          assert.equal(process.env.AIO_PROJECT_ID, '4566206088345806961');
+          assert.equal(process.env.AIO_PROJECT_WORKSPACE_ID, '4566206088345859753');
+          assert.equal(process.env.AIO_PROJECT_WORKSPACE_NAME, 'Stage');
+          for (const name of ['AIO_RUNTIME_AUTH', 'CLIENT_ID', 'CLIENT_SECRET']) {
+            assert.ok(process.env[name]?.trim(), `Missing Stage secret for ${name}`);
+          }
+          NODE
+      - run: npm ci
+      - name: Prepare Stage-only manifest
+        run: node .github/scripts/prepare-stage-manifest.js
+      - name: Get IMS token (OAuth Server-to-Server)
+        env:
+          CLIENT_ID: ${{ secrets.DEVSITE_STAGE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.DEVSITE_STAGE_CLIENT_SECRET }}
+        run: node .github/scripts/stage-oauth.js
+      - name: Clear local deployment history
+        run: npx --no-install aio app clean
+      - name: Deploy only the existing Stage action
+        run: >-
+          npx --no-install aio app deploy
+          --action default/devsiteruntimeconnector
+          --no-web-assets --no-publish --no-log-forwarding-update
+      - name: Verify uploaded code and smoke-test Stage
+        run: node .github/scripts/verify-stage-deploy.js
