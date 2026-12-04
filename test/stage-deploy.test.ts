@@ -10,6 +10,7 @@
  * governing permissions and limitations under the License.
  */
 
+import { rejects } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { prepareStageManifest } from '../.github/scripts/prepare-stage-manifest.js';
 import { exportStageToken, requestStageToken } from '../.github/scripts/stage-oauth.js';
@@ -57,12 +58,9 @@ describe('Stage deployment authentication', () => {
     const denied = () => Promise.resolve(new Response('', { status: 401 }));
     const unsafe = () => Promise.resolve(new Response(JSON.stringify({ access_token: 'bad\ntoken', expires_in: 3600 })));
     const shortLived = () => Promise.resolve(new Response(JSON.stringify({ access_token: 'token', expires_in: 600 })));
-    await expect(requestStageToken('client', 'secret', 'org', denied))
-      .to.be.rejectedWith('Stage OAuth request failed (HTTP 401)');
-    await expect(requestStageToken('client', 'secret', 'org', unsafe))
-      .to.be.rejectedWith('Invalid Stage OAuth token');
-    await expect(requestStageToken('client', 'secret', 'org', shortLived))
-      .to.be.rejectedWith('Invalid Stage OAuth token lifetime');
+    await rejects(requestStageToken('client', 'secret', 'org', denied), /Stage OAuth request failed \(HTTP 401\)/);
+    await rejects(requestStageToken('client', 'secret', 'org', unsafe), /Invalid Stage OAuth token/);
+    await rejects(requestStageToken('client', 'secret', 'org', shortLived), /Invalid Stage OAuth token lifetime/);
   });
 
   it('masks the token before exporting it to the runner environment', async () => {
