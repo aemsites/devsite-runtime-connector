@@ -17,14 +17,11 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ACTION, getTarget } from './deploy-targets.js';
 
-const NAMESPACE = '53444-devsiteapp-stage';
-const ACTION = 'devsiteruntimeconnector';
-const WEB_URL = `https://${NAMESPACE}.adobeioruntime.net/api/v1/web/default/${ACTION}`;
-
-export function verifyStageDeployment(action, bundle, revision) {
+export function verifyDeployment(action, bundle, revision, namespace) {
   assert.match(revision, /^[a-f0-9]{40}$/i, 'Missing Git commit');
-  assert.equal(action.namespace, NAMESPACE, 'Wrong Runtime namespace');
+  assert.equal(action.namespace, namespace, 'Wrong Runtime namespace');
   assert.equal(action.name, ACTION, 'Wrong Runtime action');
   assert.equal(action.exec?.kind, 'nodejs:24', 'Wrong Runtime kind');
   assert.ok(action.exec?.binary && typeof action.exec.code === 'string', 'Missing deployed ZIP');
@@ -40,38 +37,39 @@ export function verifyStageDeployment(action, bundle, revision) {
 }
 
 async function main() {
-  assert.equal(process.env.GITHUB_REF, 'refs/heads/stage', 'Only Stage can be verified here');
-  assert.equal(process.env.AIO_RUNTIME_NAMESPACE, NAMESPACE, 'Wrong target namespace');
-  assert.ok(process.env.AIO_RUNTIME_AUTH, 'Missing Stage Runtime authentication');
-  const bundle = await readFile('dist/application/actions/default/devsiteruntimeconnector.zip');
+  const target = getTarget(process.env.GITHUB_REF, process.env.AIO_RUNTIME_NAMESPACE);
+  const { label, namespace, smokeAuthorization } = target;
+  assert.ok(process.env.AIO_RUNTIME_AUTH, `Missing ${label} Runtime authentication`);
+  const bundle = await readFile(`dist/application/actions/default/${ACTION}.zip`);
   const response = await globalThis.fetch(
-    `https://adobeioruntime.net/api/v1/namespaces/${NAMESPACE}/actions/${ACTION}`,
+    `https://adobeioruntime.net/api/v1/namespaces/${namespace}/actions/${ACTION}`,
     {
       headers: { Authorization: `Basic ${Buffer.from(process.env.AIO_RUNTIME_AUTH).toString('base64')}` },
       signal: AbortSignal.timeout(30000),
     },
   );
-  assert.equal(response.status, 200, `Cannot read Stage action (HTTP ${response.status})`);
-  verifyStageDeployment(await response.json(), bundle, process.env.GITHUB_SHA);
+  assert.equal(response.status, 200, `Cannot read ${label} action (HTTP ${response.status})`);
+  verifyDeployment(await response.json(), bundle, process.env.GITHUB_SHA, namespace);
 
-  const smoke = await globalThis.fetch(`${WEB_URL}/dev-docs-reference/faq/`, {
-    headers: { Authorization: 'main' },
+  const webUrl = `https://${namespace}.adobeioruntime.net/api/v1/web/default/${ACTION}`;
+  const smoke = await globalThis.fetch(`${webUrl}/dev-docs-reference/faq/`, {
+    headers: smokeAuthorization ? { Authorization: smokeAuthorization } : {},
     redirect: 'manual',
     signal: AbortSignal.timeout(30000),
   });
-  assert.equal(smoke.status, 200, `Stage FAQ returned HTTP ${smoke.status}`);
+  assert.equal(smoke.status, 200, `${label} FAQ returned HTTP ${smoke.status}`);
   const html = await smoke.text();
-  assert.ok(html.includes('<main>'), 'Stage FAQ is missing rendered content');
+  assert.ok(html.includes('<main>'), `${label} FAQ is missing rendered content`);
   assert.ok(
     html.includes('https://github.com/AdobeDocs/dev-docs-reference/blob/main/'),
-    'Stage FAQ is not using the expected content repository and branch',
+    `${label} FAQ is not using the expected content repository and branch`,
   );
-  process.stdout.write(`Verified Stage commit ${process.env.GITHUB_SHA}, uploaded ZIP and FAQ response.\n`);
+  process.stdout.write(`Verified ${label} commit ${process.env.GITHUB_SHA}, uploaded ZIP and FAQ response.\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
-    process.stderr.write(`Stage deployment verification failed: ${error.message}\n`);
+    process.stderr.write(`Deployment verification failed: ${error.message}\n`);
     process.exitCode = 1;
   });
 }

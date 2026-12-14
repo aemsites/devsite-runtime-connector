@@ -1,13 +1,15 @@
-name: Build
+name: Deploy Production
 on:
   push:
     branches:
       - main
 
 permissions:
-  id-token: write
-  contents: write  # semantic-release-dry verifies the write permissions
-  issues: read # needed by semantic-release
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -22,12 +24,80 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  deploy:
+    name: Deploy existing Production connector
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.repository == 'aemsites/devsite-runtime-connector'
+    environment: production
+    env:
+      AIO_RUNTIME_NAMESPACE: 53444-devsiteapp
+      AIO_RUNTIME_APIHOST: https://adobeioruntime.net
+      AIO_PROJECT_ID: "4566206088345806961"
+      AIO_PROJECT_NAME: DevsiteApp
+      AIO_PROJECT_ORG_ID: "53444"
+      AIO_PROJECT_ORG_IMS__ORG__ID: BA3E5257595416580A495C6D@AdobeOrg
+      AIO_PROJECT_WORKSPACE_ID: "4566206088345859752"
+      AIO_PROJECT_WORKSPACE_NAME: Production
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Use Node.js LTS (Krypton)
+        uses: actions/setup-node@v6
+        with:
+          node-version: "lts/krypton"
+      - name: Check Production configuration
+        env:
+          AIO_RUNTIME_AUTH: ${{ secrets.DEVSITE_PROD_RUNTIME_AUTH }}
+          CLIENT_ID: ${{ secrets.DEVSITE_PROD_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.DEVSITE_PROD_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
+          assert.equal(process.env.AIO_RUNTIME_NAMESPACE, '53444-devsiteapp');
+          assert.equal(process.env.AIO_PROJECT_ID, '4566206088345806961');
+          assert.equal(process.env.AIO_PROJECT_WORKSPACE_ID, '4566206088345859752');
+          assert.equal(process.env.AIO_PROJECT_WORKSPACE_NAME, 'Production');
+          for (const name of ['AIO_RUNTIME_AUTH', 'CLIENT_ID', 'CLIENT_SECRET']) {
+            assert.ok(process.env[name]?.trim(), `Missing Production secret for ${name}`);
+          }
+          NODE
+      - run: npm ci
+      - name: Prepare Production manifest
+        run: node .github/scripts/prepare-manifest.js
+      - name: Get IMS token (OAuth Server-to-Server)
+        env:
+          CLIENT_ID: ${{ secrets.DEVSITE_PROD_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.DEVSITE_PROD_CLIENT_SECRET }}
+        run: node .github/scripts/deploy-oauth.js
+      - name: Clear local deployment history
+        run: npx --no-install aio app clean
+      - name: Deploy only the existing Production action
+        env:
+          AIO_RUNTIME_AUTH: ${{ secrets.DEVSITE_PROD_RUNTIME_AUTH }}
+        run: >-
+          npx --no-install aio app deploy
+          --action default/devsiteruntimeconnector
+          --no-web-assets --no-publish --no-log-forwarding-update
+      - name: Verify uploaded code and smoke-test Production
+        env:
+          AIO_RUNTIME_AUTH: ${{ secrets.DEVSITE_PROD_RUNTIME_AUTH }}
+        run: node .github/scripts/verify-deploy.js
+
   release:
     name: Release
     runs-on: ubuntu-latest
-    needs: test
+    needs: deploy
+    permissions:
+      id-token: write
+      contents: write  # semantic-release-dry verifies the write permissions
+      issues: read # needed by semantic-release
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Use Node.js LTS (Krypton)
         uses: actions/setup-node@v6
         with:
@@ -35,7 +105,3 @@ jobs:
       - run: npm ci
       - name: Semantic Release
         run: npx semantic-release
-        env:
-          AIO_RUNTIME_AUTH: ${{ secrets.AIO_RUNTIME_AUTH }}
-          AIO_RUNTIME_NAMESPACE: ${{ secrets.AIO_RUNTIME_NAMESPACE }}
-          

@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { appendFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getTarget } from './deploy-targets.js';
 
 const SCOPES = [
   'AdobeID',
@@ -28,7 +29,13 @@ const SCOPES = [
   'manage_client_secrets',
 ];
 
-export async function requestStageToken(clientId, clientSecret, orgId, request = globalThis.fetch) {
+export async function requestDeployToken(
+  label,
+  clientId,
+  clientSecret,
+  orgId,
+  request = globalThis.fetch,
+) {
   for (const [name, value] of Object.entries({ clientId, clientSecret, orgId })) {
     assert.ok(typeof value === 'string' && value.trim(), `Missing ${name}`);
   }
@@ -45,30 +52,30 @@ export async function requestStageToken(clientId, clientSecret, orgId, request =
     body,
     signal: AbortSignal.timeout(30000),
   });
-  assert.equal(response.status, 200, `Stage OAuth request failed (HTTP ${response.status})`);
+  assert.equal(response.status, 200, `${label} OAuth request failed (HTTP ${response.status})`);
   let result;
   try {
     result = await response.json();
   } catch {
-    throw new Error('Invalid Stage OAuth response');
+    throw new Error(`Invalid ${label} OAuth response`);
   }
   assert.ok(
     typeof result.access_token === 'string' && /^[A-Za-z0-9._~+/-]+=*$/.test(result.access_token),
-    'Invalid Stage OAuth token',
+    `Invalid ${label} OAuth token`,
   );
   assert.ok(
     Number.isSafeInteger(result.expires_in) && result.expires_in > 660,
-    'Invalid Stage OAuth token lifetime',
+    `Invalid ${label} OAuth token lifetime`,
   );
   const expiry = Date.now() + (result.expires_in - 60) * 1000;
-  assert.ok(Number.isSafeInteger(expiry), 'Invalid Stage OAuth token expiry');
+  assert.ok(Number.isSafeInteger(expiry), `Invalid ${label} OAuth token expiry`);
   return {
     token: result.access_token,
     expiry,
   };
 }
 
-export async function exportStageToken({ token, expiry }, environmentFile, mask, append) {
+export async function exportDeployToken({ token, expiry }, environmentFile, mask, append) {
   mask(`::add-mask::${token}\n`);
   await append(environmentFile, [
     `AIO_IMS_CONTEXTS_CLI_ACCESS__TOKEN_TOKEN=${token}`,
@@ -78,16 +85,16 @@ export async function exportStageToken({ token, expiry }, environmentFile, mask,
 }
 
 async function main() {
-  assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Stage OAuth is only for GitHub Actions');
-  assert.equal(process.env.GITHUB_REF, 'refs/heads/stage', 'Only Stage can request this token');
-  assert.equal(process.env.AIO_RUNTIME_NAMESPACE, '53444-devsiteapp-stage', 'Wrong Runtime namespace');
+  assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Deployment OAuth is only for GitHub Actions');
+  const target = getTarget(process.env.GITHUB_REF, process.env.AIO_RUNTIME_NAMESPACE);
   assert.ok(process.env.GITHUB_ENV, 'Missing GitHub environment file');
-  const token = await requestStageToken(
+  const token = await requestDeployToken(
+    target.label,
     process.env.CLIENT_ID,
     process.env.CLIENT_SECRET,
     process.env.AIO_PROJECT_ORG_IMS__ORG__ID,
   );
-  await exportStageToken(
+  await exportDeployToken(
     token,
     process.env.GITHUB_ENV,
     (message) => process.stdout.write(message),
@@ -97,7 +104,7 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
-    process.stderr.write(`Stage authentication failed: ${error.message}\n`);
+    process.stderr.write(`Deployment authentication failed: ${error.message}\n`);
     process.exitCode = 1;
   });
 }

@@ -12,35 +12,66 @@
 
 import { rejects } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { prepareStageManifest } from '../.github/scripts/prepare-stage-manifest.js';
-import { exportStageToken, requestStageToken } from '../.github/scripts/stage-oauth.js';
-import { verifyStageDeployment } from '../.github/scripts/verify-stage-deploy.js';
+import { prepareManifest } from '../.github/scripts/prepare-manifest.js';
+import { exportDeployToken, requestDeployToken } from '../.github/scripts/deploy-oauth.js';
+import { getTarget } from '../.github/scripts/deploy-targets.js';
+import { verifyDeployment } from '../.github/scripts/verify-deploy.js';
 
-describe('Stage deployment manifest', () => {
-  const template = readFileSync(new URL('../.github/stage-app.config.yaml', import.meta.url), 'utf8');
+describe('Deployment targets', () => {
+  it('maps stage to Stage and main to Production', () => {
+    expect(getTarget('refs/heads/stage', '53444-devsiteapp-stage')).to.include({
+      label: 'Stage',
+      workspaceId: '4566206088345859753',
+      smokeAuthorization: 'main',
+    });
+    expect(getTarget('refs/heads/main', '53444-devsiteapp')).to.include({
+      label: 'Production',
+      workspaceId: '4566206088345859752',
+      smokeAuthorization: undefined,
+    });
+  });
+
+  it('rejects other branches and mismatched namespaces', () => {
+    expect(() => {
+      getTarget('refs/heads/feature', '53444-devsiteapp');
+    }).to.throw('No deployment target for refs/heads/feature');
+    expect(() => {
+      getTarget('toString', undefined);
+    }).to.throw('No deployment target for toString');
+    expect(() => {
+      getTarget('refs/heads/main', '53444-devsiteapp-stage');
+    }).to.throw('Wrong Runtime namespace for Production');
+    expect(() => {
+      getTarget('refs/heads/stage', '53444-devsiteapp');
+    }).to.throw('Wrong Runtime namespace for Stage');
+  });
+});
+
+describe('Deployment manifest', () => {
+  const template = readFileSync(new URL('../.github/deploy-app.config.yaml', import.meta.url), 'utf8');
   const revision = 'a'.repeat(40);
 
-  it('embeds the deployed commit in the Stage manifest', () => {
-    const manifest = prepareStageManifest(template, revision);
+  it('embeds the deployed commit in the manifest', () => {
+    const manifest = prepareManifest(template, revision);
     expect(manifest).to.include(`devsite-git-sha: ${revision}`);
     expect(manifest).not.to.include('__DEVSITE_GIT_SHA__');
   });
 
   it('rejects invalid commits and missing or repeated placeholders', () => {
     expect(() => {
-      prepareStageManifest(template, 'invalid');
+      prepareManifest(template, 'invalid');
     }).to.throw('Invalid Git commit');
     expect(() => {
-      prepareStageManifest('', revision);
+      prepareManifest('', revision);
     }).to.throw('exactly one commit placeholder');
     expect(() => {
-      prepareStageManifest(`${template}\n__DEVSITE_GIT_SHA__`, revision);
+      prepareManifest(`${template}\n__DEVSITE_GIT_SHA__`, revision);
     }).to.throw('exactly one commit placeholder');
   });
 });
 
-describe('Stage deployment authentication', () => {
-  it('exchanges the Stage credential for an access token', async () => {
+describe('Deployment authentication', () => {
+  it('exchanges the credential for an access token', async () => {
     const request = (url: string, options: { body: URLSearchParams }) => {
       expect(url).to.equal('https://ims-na1.adobelogin.com/ims/token/v2');
       expect(options.body.get('grant_type')).to.equal('client_credentials');
@@ -49,7 +80,7 @@ describe('Stage deployment authentication', () => {
       expect(options.body.get('org_id')).to.equal('stage-org');
       return Promise.resolve(new Response(JSON.stringify({ access_token: 'safe.token', expires_in: 3600 })));
     };
-    const result = await requestStageToken('stage-client', 'stage-secret', 'stage-org', request);
+    const result = await requestDeployToken('Stage', 'stage-client', 'stage-secret', 'stage-org', request);
     expect(result.token).to.equal('safe.token');
     expect(result.expiry).to.be.greaterThan(Date.now());
   });
@@ -58,14 +89,14 @@ describe('Stage deployment authentication', () => {
     const denied = () => Promise.resolve(new Response('', { status: 401 }));
     const unsafe = () => Promise.resolve(new Response(JSON.stringify({ access_token: 'bad\ntoken', expires_in: 3600 })));
     const shortLived = () => Promise.resolve(new Response(JSON.stringify({ access_token: 'token', expires_in: 600 })));
-    await rejects(requestStageToken('client', 'secret', 'org', denied), /Stage OAuth request failed \(HTTP 401\)/);
-    await rejects(requestStageToken('client', 'secret', 'org', unsafe), /Invalid Stage OAuth token/);
-    await rejects(requestStageToken('client', 'secret', 'org', shortLived), /Invalid Stage OAuth token lifetime/);
+    await rejects(requestDeployToken('Production', 'client', 'secret', 'org', denied), /Production OAuth request failed \(HTTP 401\)/);
+    await rejects(requestDeployToken('Stage', 'client', 'secret', 'org', unsafe), /Invalid Stage OAuth token/);
+    await rejects(requestDeployToken('Stage', 'client', 'secret', 'org', shortLived), /Invalid Stage OAuth token lifetime/);
   });
 
   it('masks the token before exporting it to the runner environment', async () => {
     const events: string[] = [];
-    await exportStageToken(
+    await exportDeployToken(
       { token: 'safe.token', expiry: 123 },
       'runner-env',
       (message: string) => events.push(`mask:${message}`),
@@ -81,11 +112,12 @@ describe('Stage deployment authentication', () => {
   });
 });
 
-describe('Stage deployment verification', () => {
+describe('Deployment verification', () => {
+  const namespace = '53444-devsiteapp-stage';
   const revision = 'a'.repeat(40);
   const bundle = Buffer.from('built action ZIP');
   const deployment = () => ({
-    namespace: '53444-devsiteapp-stage',
+    namespace,
     name: 'devsiteruntimeconnector',
     exec: { kind: 'nodejs:24', binary: true, code: bundle.toString('base64') },
     annotations: [
@@ -96,22 +128,29 @@ describe('Stage deployment verification', () => {
     ],
   });
 
-  it('accepts the uploaded Stage ZIP and commit', () => {
-    expect(() => verifyStageDeployment(deployment(), bundle, revision)).not.to.throw();
+  it('accepts the uploaded ZIP and commit', () => {
+    expect(() => verifyDeployment(deployment(), bundle, revision, namespace)).not.to.throw();
+    const productionNamespace = '53444-devsiteapp';
+    expect(() => verifyDeployment(
+      { ...deployment(), namespace: productionNamespace },
+      bundle,
+      revision,
+      productionNamespace,
+    )).not.to.throw();
   });
 
   it('rejects stale code even when the commit annotation matches', () => {
-    expect(() => verifyStageDeployment(deployment(), Buffer.from('new ZIP'), revision))
+    expect(() => verifyDeployment(deployment(), Buffer.from('new ZIP'), revision, namespace))
       .to.throw('Deployed code does not match the built ZIP');
   });
 
   it('rejects the wrong deployed commit', () => {
-    expect(() => verifyStageDeployment(deployment(), bundle, 'b'.repeat(40)))
+    expect(() => verifyDeployment(deployment(), bundle, 'b'.repeat(40), namespace))
       .to.throw('Deployed commit does not match');
   });
 
   it('rejects a different namespace or action', () => {
-    expect(() => verifyStageDeployment({ ...deployment(), namespace: '53444-devsiteapp' }, bundle, revision)).to.throw('Wrong Runtime namespace');
-    expect(() => verifyStageDeployment({ ...deployment(), name: 'main' }, bundle, revision)).to.throw('Wrong Runtime action');
+    expect(() => verifyDeployment({ ...deployment(), namespace: '53444-devsiteapp' }, bundle, revision, namespace)).to.throw('Wrong Runtime namespace');
+    expect(() => verifyDeployment({ ...deployment(), name: 'main' }, bundle, revision, namespace)).to.throw('Wrong Runtime action');
   });
 });
