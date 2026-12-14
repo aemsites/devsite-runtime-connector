@@ -4,6 +4,7 @@
  */
 
 import { Helix } from '@adobe/helix-universal';
+import type { Element } from 'hast';
 import {
   resolve,
   isPrivateContentOrg,
@@ -459,6 +460,46 @@ describe('rewrite-links', () => {
       expect(anchor.properties.href).to.include('#section');
       expect(anchor.properties.href).to.not.include('.md');
     });
+
+    const suffixCases = [
+      {
+        name: 'rewrite a relative Markdown link with a query string',
+        href: '../redoclyapiblock/redocly-api-block-default.md?aio_external&next=../target',
+        expected: '/dev-docs-reference/blocks/redoclyapiblock/redocly-api-block-default?aio_external&next=../target',
+      },
+      {
+        name: 'keep the directory slash, query, and fragment when rewriting index.md',
+        href: '../redoclyapiblock/index.md?next=./folder/../target.md#section',
+        expected: '/dev-docs-reference/blocks/redoclyapiblock/?next=./folder/../target.md#section',
+      },
+      {
+        name: 'preserve the query and fragment of a downloadable asset link',
+        href: './guide.pdf?next=./folder/../index.md#page=2',
+        expected: 'https://raw.githubusercontent.com/AdobeDocs/dev-docs-reference/main/src/pages/blocks/resources/guide.pdf?next=./folder/../index.md#page=2',
+      },
+    ];
+
+    for (const { name, href, expected } of suffixCases) {
+      it(`should ${name}`, () => {
+        const anchor: Element = {
+          type: 'element',
+          tagName: 'a',
+          properties: { href },
+          children: [{ type: 'text', value: 'API reference' }],
+        };
+        Object.assign(ctx.attributes.content, {
+          root: '/src/pages/blocks/resources',
+          path: '/src/pages/blocks/resources/index.md',
+          pathprefix: '/dev-docs-reference',
+          repo: 'dev-docs-reference',
+          hast: { type: 'root', children: [anchor] },
+        });
+
+        rewriteLinks(ctx);
+
+        expect(anchor.properties.href).to.equal(expected);
+      });
+    }
 
     it('should not modify external links', () => {
       ctx.attributes.content.hast = {

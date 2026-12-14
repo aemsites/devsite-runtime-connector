@@ -119,18 +119,21 @@ export function resolve(ctx: Helix.UniversalContext, pathOrUrl: string, type: 'i
 
   let resolved: string;
   const projectRoot = '/src/pages/';
+  const suffixStart = pathOrUrl.search(/[?#]/);
+  const pathToResolve = suffixStart === -1 ? pathOrUrl : pathOrUrl.slice(0, suffixStart);
+  const urlSuffix = suffixStart === -1 ? '' : pathOrUrl.slice(suffixStart);
 
   // Handle absolute paths (starting with /) as relative to /src/pages/
-  if (pathOrUrl.startsWith('/')) {
-    resolved = path.resolve(projectRoot, pathOrUrl.substring(1));
+  if (pathToResolve.startsWith('/')) {
+    resolved = path.resolve(projectRoot, pathToResolve.substring(1));
   } else {
     // Handle relative paths
     const cwd = docPath.split('/').slice(0, -1).join('/');
-    resolved = path.resolve(cwd, pathOrUrl);
+    resolved = path.resolve(cwd, pathToResolve);
   }
 
   const relativePath = path.relative(projectRoot, resolved).replaceAll('\\', '/');
-  if (resolved.endsWith('.md') || resolved.includes(".md#")) {
+  if (resolved.endsWith('.md')) {
     resolved = `${pathprefix}/${relativePath}`;
   } else if (type === 'img' || isRepoAssetExtension(resolved)) {
     const assetURL = `${projectRoot}${relativePath}`;
@@ -161,7 +164,7 @@ export function resolve(ctx: Helix.UniversalContext, pathOrUrl: string, type: 'i
     resolved = resolved.substring(root.length);
   }
 
-  return resolved;
+  return `${resolved}${urlSuffix}`;
 }
 
 export default function rewriteLinks(ctx: Helix.UniversalContext) {
@@ -184,17 +187,14 @@ export default function rewriteLinks(ctx: Helix.UniversalContext) {
       const getNodeProperties = node.properties[attr].toString();
       if (attr === "href") {
         const isExternal = getNodeProperties.startsWith("www") || getNodeProperties.startsWith("http://") || getNodeProperties.startsWith("https://") || getNodeProperties.startsWith("#") || getNodeProperties.startsWith("mailto:");
-        if (!isExternal && getNodeProperties.endsWith('index.md')) {
-          node.properties[attr] = resolve(ctx, node.properties[attr] as string, node.tagName as 'img' | 'a').replace("index.md", "");
-        } else if (!isExternal && getNodeProperties.includes('index.md')) {
-          node.properties[attr] = resolve(ctx, node.properties[attr] as string, node.tagName as 'img' | 'a').replace("index.md", "");
-        } else if (!isExternal && getNodeProperties.endsWith('.md')) {
-          node.properties[attr] = resolve(ctx, node.properties[attr] as string, node.tagName as 'img' | 'a').slice(0, -3);
-        } else if (!isExternal && getNodeProperties.includes(".md#")) {
-          node.properties[attr] = resolve(ctx, node.properties[attr] as string, node.tagName as 'img' | 'a').replace(".md", "")
-        } else {
-          node.properties[attr] = resolve(ctx, node.properties[attr] as string, node.tagName as 'img' | 'a');
+        const linkPath = getNodeProperties.split(/[?#]/, 1)[0];
+        let resolvedHref = resolve(ctx, node.properties[attr] as string, node.tagName as 'img' | 'a');
+        if (!isExternal && linkPath.includes('index.md')) {
+          resolvedHref = resolvedHref.replace('index.md', '');
+        } else if (!isExternal && linkPath.endsWith('.md')) {
+          resolvedHref = resolvedHref.replace(/\.md(?=[?#]|$)/, '');
         }
+        node.properties[attr] = resolvedHref;
       }
 
       node.properties[attr] = resolve(ctx, node.properties[attr] as string, node.tagName as 'img' | 'a');
