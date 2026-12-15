@@ -43,7 +43,7 @@ or repository variables are required. The existing Stage technical-account ID an
 email secrets are not needed for this token exchange. Repository secrets are not
 branch-restricted.
 
-Only the Stage runner prepares `app.config.yaml` from `.github/stage-app.config.yaml`,
+The Stage runner prepares `app.config.yaml` from `.github/deploy-app.config.yaml`,
 embedding the Git commit in its annotation. It clears local deployment history and
 deploys only `default/devsiteruntimeconnector`, without deleting other actions,
 publishing extensions, or changing log forwarding. Verification compares the deployed
@@ -51,9 +51,49 @@ ZIP with the built ZIP and checks its commit annotation, then requests the FAQ w
 `Authorization: main` to select the Stage paths map and the content repository's
 `main` branch.
 
-The default `app.config.yaml`, `main` release workflow and existing `AIO_RUNTIME_*`
-secrets are unchanged. Stage pushes do not run semantic-release or deploy Production.
-Promotion to `main` is separate: the existing release process can still deploy there.
+Stage pushes do not run semantic-release or deploy Production.
+
+#### Production CI
+After verifying a change on `stage`, promote it through a PR to `main`.
+On a push to `main`, `.github/workflows/deploy.yml` runs tests and deploys directly
+to **Devsite Project / Production** (`53444-devsiteapp`), without waiting for
+semantic-release. The deploy job uses the GitHub `production` environment, which
+allows only the `main` branch and has no manual approval gate.
+The existing action is:
+
+`https://53444-devsiteapp.adobeioruntime.net/api/v1/web/default/devsiteruntimeconnector`
+
+Before promoting this workflow to `main`, configure these secrets on the GitHub
+`production` environment using the **Production** workspace credentials, not
+Stage or the legacy project:
+- `DEVSITE_PROD_RUNTIME_AUTH`
+- `DEVSITE_PROD_CLIENT_ID`
+- `DEVSITE_PROD_CLIENT_SECRET`
+
+The OAuth Server-to-Server credential needs the I/O Management API. Do not add
+these as repository secrets. The workflow fixes the project, workspace and
+namespace, fails if required secrets are missing, and never falls back to the
+legacy `AIO_RUNTIME_*` secrets.
+
+Both workflows use the same manifest preparation, OAuth and verification scripts.
+Production clears local deployment history, deploys only
+`default/devsiteruntimeconnector`, verifies the uploaded ZIP and commit annotation,
+and smoke-tests the FAQ **without** an Authorization header to exercise Production
+content routing. Other Runtime actions are not deleted.
+
+The separate Release job runs after a verified deployment. Semantic-release and
+its version/changelog behavior are retained, but its deployment hook is removed:
+it can no longer deploy to the legacy action. Its existing direct version-commit
+push may still fail under `main`'s PR-only rule. That leaves the workflow red but
+does not undo or prevent an already successful deployment; inspect the deployment
+and Release jobs separately.
+
+Deploying the new action does not switch the `adp-devsite` EDS overlay or regenerate
+stored content. After the first verified Production CI deployment, switch that
+overlay separately and re-preview/publish affected pages. Keep the legacy
+`md2markup/main` action running for consumers that still use it. The default local
+`app.config.yaml` and old `AIO_RUNTIME_*` secrets remain unchanged; `npm run deploy`
+is still the legacy manual path, not this new CI deployment.
 
 ### Notes
 - `.plain.html` shows what `devsite-runtime-connector` + AEM sends to [`adp-devsite`](https://github.com/AdobeDocs/adp-devsite).
@@ -61,6 +101,7 @@ Promotion to `main` is separate: the existing release process can still deploy t
 - After a Stage connector deploy, run `dev-docs-reference`'s [Staging workflow](https://github.com/AdobeDocs/dev-docs-reference/actions/workflows/stage.yml) with "Force deploy all files", then check [the stage site](https://developer-stage.adobe.com/dev-docs-reference/). The connector workflow does not re-preview or publish EDS content.
 - Private sites (`AdobeDocsPrivate`) don't use the Runtime action: every private deploy runs the connector from `main` and rebuilds all pages, so merges reach them on their next deploy. Test link or asset changes on a private repo's stage deploy too.
 - For a later Stage regression, revert the connector change on `stage` with the Stage workflow still present, then re-preview affected content. The first Stage deployment replaces a pre-existing artifact that was not built from `stage`; restoring it requires its saved Runtime action artifact and configuration. Reverting the workflow commit alone does not restore that action.
+- For a later Production regression, revert the connector change through a PR to `main`, let Production CI deploy and verify the reverted code, then re-preview/publish affected content. The first CI deployment overwrites a manually copied action; preserve its artifact and configuration before that rollout.
 - For the existing manual deploy path, revert the commit, run `npm run deploy` again from an up-to-date `main`, and force-redeploy `dev-docs-reference` plus any repo deployed in between.
 
 ### TODO
