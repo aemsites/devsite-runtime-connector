@@ -16,12 +16,6 @@ module.exports = {
       },
     ],
     [
-      '@semantic-release/exec',
-      {
-        publishCmd: "npm run deploy",
-      },
-    ],
-    [
       '@semantic-release/git',
       {
         assets: ['package.json', 'package-lock.json', 'CHANGELOG.md'],
