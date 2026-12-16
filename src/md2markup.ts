@@ -23,7 +23,7 @@ import removeMdxVars from './steps/remove-mdx-vars.js';
 import removeCodeClasses from './steps/remove-code-classes.js';
 import rewriteLinks from './steps/rewrite-links.js';
 import wrapTableBlocks from './steps/wrap-table-blocks.js';
-import prerenderRedocly from './steps/prerender-redocly.js';
+import prerenderRedocly, { limitEmbeddedSpecs } from './steps/prerender-redocly.js';
 
 /**
  * Converts markdown to markup.
@@ -50,7 +50,8 @@ export default async function md2markup(
   removeCodeClasses(ctx);
   fixSections(ctx);
   createPageBlocks(ctx);
-  await prerenderRedocly(ctx, fetcher);
+  const embeddedSpecs = await prerenderRedocly(ctx, fetcher);
   stringify(ctx);
+  limitEmbeddedSpecs(ctx, embeddedSpecs, () => stringify(ctx));
   return ctx.attributes.content.html;
 }

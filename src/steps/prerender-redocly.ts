@@ -21,7 +21,9 @@ import type { Helix } from '@adobe/helix-universal';
 import type { ReadableStream } from 'node:stream/web';
 import { isPrivateContentOrg, devSiteConnectorPublicOrigin } from './rewrite-links.js';
 
-const MAX_SPEC_BYTES = 2 * 1024 * 1024;
+// EDS rejects BYOM source HTML over 1 MB, so keep the whole page below that.
+export const MAX_PAGE_HTML_BYTES = 900_000;
+const MAX_SPEC_BYTES = MAX_PAGE_HTML_BYTES;
 const MAX_OPENAPI_DOCUMENTS = 20;
 const REQUEST_TIMEOUT_MS = 10_000;
 const TOTAL_TIMEOUT_MS = 15_000;
@@ -31,6 +33,12 @@ type Fetcher = typeof fetch;
 type FetchBudget = {
   deadline: number;
   documentCount: number;
+};
+export type EmbeddedSpec = {
+  block: Element;
+  row: Element;
+  url: string;
+  bytes: number;
 };
 
 function isObject(value: unknown): value is OpenApiObject {
@@ -222,12 +230,32 @@ function parseSrc(block: Element): string {
   return srcLine ? srcLine.replace(/^\s*data-src\s*=\s*/, '').trim().replace(/^(['"])(.*)\1$/, '$2') : '';
 }
 
+/**
+ * Removes embedded specs, largest first, until the rendered page fits within
+ * MAX_PAGE_HTML_BYTES. Removed blocks keep loading their spec from data-src.
+ */
+export function limitEmbeddedSpecs(
+  ctx: Helix.UniversalContext,
+  embedded: EmbeddedSpec[],
+  render: () => void,
+): void {
+  const { content } = ctx.attributes;
+  const remaining = [...embedded].sort((a, b) => b.bytes - a.bytes);
+  while (remaining.length && Buffer.byteLength(content.html) > MAX_PAGE_HTML_BYTES) {
+    const spec = remaining.shift();
+    spec.block.children = spec.block.children.filter((child) => child !== spec.row);
+    ctx.log.warn(`Not embedding OpenAPI spec ${spec.url}: page HTML would exceed ${MAX_PAGE_HTML_BYTES} bytes`);
+    render();
+  }
+}
+
 export default async function prerenderRedocly(
   ctx: Helix.UniversalContext,
   fetcher: Fetcher = fetch,
-): Promise<void> {
+): Promise<EmbeddedSpec[]> {
   const { content } = ctx.attributes;
   const blocks = selectAll('.redoclyapiblock', content.hast);
+  const embedded: EmbeddedSpec[] = [];
   const budget: FetchBudget = {
     deadline: Date.now() + TOTAL_TIMEOUT_MS,
     documentCount: 0,
@@ -255,13 +283,19 @@ export default async function prerenderRedocly(
         throw new Error(`OpenAPI document is not an object: ${sourceUrl.href}`);
       }
 
-      const spec = h('pre', { className: 'redocly-spec' }, [
-        h('code', sourceText),
-      ]);
-      block.children.unshift(h('noscript', spec));
+      // EDS keeps a code block in a normal block row, but drops <noscript> and classes.
+      const row = h('div', [h('div', [h('pre', [h('code', sourceText)])])]);
+      block.children.push(row);
+      embedded.push({
+        block,
+        row,
+        url: sourceUrl.href,
+        bytes: Buffer.byteLength(sourceText),
+      });
       ctx.log.info(`Embedded full OpenAPI spec for ${sourceUrl.href}`);
     } catch (error) {
       ctx.log.error(`Unable to embed OpenAPI spec from "${src}"`, error);
     }
   }
+  return embedded;
 }

@@ -16,9 +16,15 @@ import { fileURLToPath } from 'url';
 import { Helix } from '@adobe/helix-universal';
 import { DEFAULT_CONTEXT, minifyHtml } from './util.js';
 import md2markup from '../src/md2markup.js';
+import { MAX_PAGE_HTML_BYTES } from '../src/steps/prerender-redocly.js';
 
 // eslint-disable-next-line no-underscore-dangle
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Counts <pre> code blocks inside Redocly blocks: one data-src row plus one row per embedded spec.
+function countCodeRows(html: string): number {
+  return (html.match(/<pre><code>/g) ?? []).length;
+}
 
 describe('md2markup', () => {
   let ctx: Helix.UniversalContext;
@@ -140,8 +146,10 @@ components:
     };
 
     const html = await md2markup(ctx, fetcher);
-    expect(html).to.contain('<noscript>');
-    expect(html).to.contain('<pre class="redocly-spec">');
+    expect(html).not.to.contain('<noscript>');
+    expect(html).not.to.contain('redocly-spec');
+    expect(html).to.match(/<div class="redoclyapiblock">\s*<div>\s*<div>\s*<pre><code>data-src=\.\.\/\.\.\/assets\/openapi\.yaml\s*<\/code><\/pre>\s*<\/div>\s*<\/div>\s*<div>\s*<div>\s*<pre><code>\s*openapi: 3\.0\.0/);
+    expect(countCodeRows(html)).to.equal(2);
     expect(html).to.contain('&#x3C;script>alert(1)&#x3C;/script>');
     expect(html).not.to.contain('<script>alert(1)</script>');
     expect(html).to.contain('requestBody:');
@@ -179,7 +187,7 @@ components:
       () => Promise.resolve(new Response(source)),
     );
 
-    expect(html).to.contain('<pre class="redocly-spec">');
+    expect(countCodeRows(html)).to.equal(2);
     expect(html).to.contain('"Result"');
     expect(html).to.contain('"example": "&#x3C;hello>"');
     expect(html).not.to.contain('<hello>');
@@ -247,7 +255,7 @@ components:
     });
 
     expect(fetchedUrls).to.have.length(0);
-    expect(html).not.to.contain('<noscript>');
+    expect(countCodeRows(html)).to.equal(urls.length);
     urls.forEach((url) => expect(html).to.contain(`data-src=${url}`));
   });
 
@@ -264,7 +272,7 @@ components:
       ctx,
       () => Promise.resolve(new Response('', { status: 404 })),
     );
-    expect(html).not.to.contain('<noscript>');
+    expect(countCodeRows(html)).to.equal(1);
     expect(html).to.contain('data-src=../../assets/missing.yaml');
   });
 
@@ -282,7 +290,7 @@ components:
       () => Promise.resolve(new Response('This is not an OpenAPI document')),
     );
 
-    expect(html).not.to.contain('<noscript>');
+    expect(countCodeRows(html)).to.equal(1);
     expect(html).to.contain('data-src=../../assets/not-a-spec.yaml');
   });
 
@@ -295,14 +303,49 @@ components:
     ctx.attributes.content.branch = 'main';
     ctx.attributes.content.pathprefix = '/dev-docs-reference';
 
-    const oversizedSpec = 'x'.repeat(2 * 1024 * 1024 + 1);
+    const oversizedSpec = 'x'.repeat(MAX_PAGE_HTML_BYTES + 1);
     const html = await md2markup(
       ctx,
       () => Promise.resolve(new Response(oversizedSpec)),
     );
 
-    expect(html).not.to.contain('<noscript>');
+    expect(countCodeRows(html)).to.equal(1);
     expect(html).to.contain('data-src=../../assets/large.yaml');
+  });
+
+  it('drops the largest embedded specs until the page fits the EDS source size limit', async () => {
+    ctx.attributes.content.md = ['small', 'large', 'medium']
+      .map((name) => `<RedoclyAPIBlock src="../../assets/${name}.yaml" />`)
+      .join('\n\n');
+    ctx.attributes.content.root = '/src/pages';
+    ctx.attributes.content.path = '/src/pages/blocks/redoclyapiblock/example.md';
+    ctx.attributes.content.owner = 'AdobeDocs';
+    ctx.attributes.content.repo = 'dev-docs-reference';
+    ctx.attributes.content.branch = 'main';
+    ctx.attributes.content.pathprefix = '/dev-docs-reference';
+
+    const specs: Record<string, string> = {
+      small: 'openapi: 3.0.0\ninfo:\n  title: Small\npaths: {}\n',
+      large: `openapi: 3.0.0\ninfo:\n  title: Large\n  description: ${'l'.repeat(500_000)}\npaths: {}\n`,
+      medium: `openapi: 3.0.0\ninfo:\n  title: Medium\n  description: ${'m'.repeat(450_000)}\npaths: {}\n`,
+    };
+    const warnings: string[] = [];
+    ctx.log.warn = (message: string) => {
+      warnings.push(message);
+    };
+    const html = await md2markup(ctx, (input: string | URL | Request) => {
+      const name = String(input).match(/assets\/(\w+)\.yaml$/)[1];
+      return Promise.resolve(new Response(specs[name]));
+    });
+
+    expect(Buffer.byteLength(html)).to.be.at.most(MAX_PAGE_HTML_BYTES);
+    expect(html).to.contain('title: Small');
+    expect(html).to.contain('title: Medium');
+    expect(html).not.to.contain('title: Large');
+    expect(html).to.contain('data-src=../../assets/large.yaml');
+    expect(countCodeRows(html)).to.equal(5);
+    expect(warnings).to.have.length(1);
+    expect(warnings[0]).to.contain('assets/large.yaml');
   });
 
   it('embeds OpenAPI assets fetched through the local content server', async () => {
@@ -354,7 +397,7 @@ paths:
     });
 
     expect(fetchedUrls).to.have.length(20);
-    expect(html.match(/<noscript>/g)).to.have.length(20);
+    expect(countCodeRows(html)).to.equal(21 + 20);
   });
 
   it('stops fetching when the page-wide time budget expires', async () => {
@@ -379,7 +422,7 @@ paths:
       });
 
       expect(fetchedUrls).to.have.length(1);
-      expect(html).not.to.contain('<noscript>');
+      expect(countCodeRows(html)).to.equal(1);
     } finally {
       Date.now = originalNow;
     }
