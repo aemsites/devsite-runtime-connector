@@ -14,21 +14,18 @@ import assert from 'node:assert/strict';
 
 export const ACTION = 'devsiteruntimeconnector';
 
-// Each branch deploys only to its own Devsite Project workspace.
+// Each branch deploys only to its own Devsite Project workspace. The other project
+// settings come from GitHub variables; the namespace stays here as the guard.
 export const TARGETS = Object.freeze({
   'refs/heads/stage': Object.freeze({
     label: 'Stage',
     namespace: '53444-devsiteapp-stage',
-    workspaceId: '4566206088345859753',
-    workspaceName: 'Stage',
     // Selects the Stage paths map and the content repository's main branch.
     smokeAuthorization: 'main',
   }),
   'refs/heads/main': Object.freeze({
     label: 'Production',
     namespace: '53444-devsiteapp',
-    workspaceId: '4566206088345859752',
-    workspaceName: 'Production',
     // Production EDS sends no content-source authorization.
     smokeAuthorization: undefined,
   }),
