@@ -63,12 +63,12 @@ jobs:
           NODE
       - run: npm ci
       - name: Prepare Stage-only manifest
-        run: node .github/scripts/prepare-stage-manifest.js
+        run: node .github/scripts/prepare-manifest.js
       - name: Get IMS token (OAuth Server-to-Server)
         env:
           CLIENT_ID: ${{ secrets.DEVSITE_STAGE_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.DEVSITE_STAGE_CLIENT_SECRET }}
-        run: node .github/scripts/stage-oauth.js
+        run: node .github/scripts/deploy-oauth.js
       - name: Clear local deployment history
         run: npx --no-install aio app clean
       - name: Deploy only the existing Stage action
@@ -77,4 +77,4 @@ jobs:
           --action default/devsiteruntimeconnector
           --no-web-assets --no-publish --no-log-forwarding-update
       - name: Verify uploaded code and smoke-test Stage
-        run: node .github/scripts/verify-stage-deploy.js
+        run: node .github/scripts/verify-deploy.js
