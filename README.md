@@ -32,16 +32,15 @@ It replaces the existing action at:
 
 `https://53444-devsiteapp-stage.adobeioruntime.net/api/v1/web/default/devsiteruntimeconnector`
 
-The workflow uses these repository secrets from the Stage workspace:
+The deploy job uses the GitHub `stage` environment, which allows only the `stage`
+branch. It uses these repository secrets from the Stage workspace:
 - `DEVSITE_STAGE_RUNTIME_AUTH`
 - `DEVSITE_STAGE_CLIENT_ID`
 - `DEVSITE_STAGE_CLIENT_SECRET`
 
-The OAuth Server-to-Server credential must have the I/O Management API. Non-secret
-project and workspace identifiers are fixed in the workflow; no GitHub environment
-or repository variables are required. The existing Stage technical-account ID and
-email secrets are not needed for this token exchange. Repository secrets are not
-branch-restricted.
+The OAuth Server-to-Server credential must have the I/O Management API. The existing
+Stage technical-account ID and email secrets are not needed for this token exchange.
+Repository secrets are not branch-restricted.
 
 The Stage runner prepares `app.config.yaml` from `.github/deploy-app.config.yaml`,
 embedding the Git commit in its annotation. It clears local deployment history and
@@ -51,14 +50,14 @@ ZIP with the built ZIP and checks its commit annotation, then requests the FAQ w
 `Authorization: main` to select the Stage paths map and the content repository's
 `main` branch.
 
-Stage pushes do not run semantic-release or deploy Production.
+Stage pushes do not deploy Production.
 
 #### Production CI
 After verifying a change on `stage`, promote it through a PR to `main`.
 On a push to `main`, `.github/workflows/deploy.yml` runs tests and deploys directly
-to **Devsite Project / Production** (`53444-devsiteapp`), without waiting for
-semantic-release. The deploy job uses the GitHub `production` environment, which
-allows only the `main` branch and has no manual approval gate.
+to **Devsite Project / Production** (`53444-devsiteapp`). The deploy job uses the
+GitHub `production` environment, which allows only the `main` branch and has no
+manual approval gate.
 The existing action is:
 
 `https://53444-devsiteapp.adobeioruntime.net/api/v1/web/default/devsiteruntimeconnector`
@@ -71,9 +70,23 @@ Stage or the legacy project:
 - `DEVSITE_PROD_CLIENT_SECRET`
 
 The OAuth Server-to-Server credential needs the I/O Management API. Do not add
-these as repository secrets. The workflow fixes the project, workspace and
-namespace, fails if required secrets are missing, and never falls back to the
-legacy `AIO_RUNTIME_*` secrets.
+these as repository secrets. The workflow never falls back to the legacy
+`AIO_RUNTIME_*` secrets.
+
+#### Deployment variables
+Non-secret Devsite Project settings are GitHub Actions variables, not workflow code.
+Set all of them on each of the `stage` and `production` environments, not as
+repository variables:
+- `DEVSITE_PROJECT_ID`, `DEVSITE_PROJECT_NAME`
+- `DEVSITE_ORG_ID`, `DEVSITE_IMS_ORG_ID`
+- `DEVSITE_RUNTIME_NAMESPACE`
+- `DEVSITE_WORKSPACE_ID`
+- `DEVSITE_WORKSPACE_NAME` (`Stage` or `Production`)
+
+Before deploying, `.github/scripts/check-config.js` fails if a variable or secret is
+missing, an ID is not numeric, or the workspace name does not match the branch.
+`.github/scripts/deploy-targets.js` keeps the only fixed values: `stage` may deploy
+only to `53444-devsiteapp-stage` and `main` only to `53444-devsiteapp`.
 
 Both workflows use the same manifest preparation, OAuth and verification scripts.
 Production clears local deployment history, deploys only
@@ -81,12 +94,9 @@ Production clears local deployment history, deploys only
 and smoke-tests the FAQ **without** an Authorization header to exercise Production
 content routing. Other Runtime actions are not deleted.
 
-The separate Release job runs after a verified deployment. Semantic-release and
-its version/changelog behavior are retained, but its deployment hook is removed:
-it can no longer deploy to the legacy action. Its existing direct version-commit
-push may still fail under `main`'s PR-only rule. That leaves the workflow red but
-does not undo or prevent an already successful deployment; inspect the deployment
-and Release jobs separately.
+Semantic-release is not used. The connector is not published as a package, and
+each deployment is identified by the `devsite-git-sha` annotation on the Runtime
+action. `CHANGELOG.md` and the `package.json` version are kept for history only.
 
 Deploying the new action does not switch the `adp-devsite` EDS overlay or regenerate
 stored content. After the first verified Production CI deployment, switch that

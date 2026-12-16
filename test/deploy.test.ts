@@ -12,6 +12,7 @@
 
 import { rejects } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { checkConfig } from '../.github/scripts/check-config.js';
 import { prepareManifest } from '../.github/scripts/prepare-manifest.js';
 import { exportDeployToken, requestDeployToken } from '../.github/scripts/deploy-oauth.js';
 import { getTarget } from '../.github/scripts/deploy-targets.js';
@@ -21,12 +22,10 @@ describe('Deployment targets', () => {
   it('maps stage to Stage and main to Production', () => {
     expect(getTarget('refs/heads/stage', '53444-devsiteapp-stage')).to.include({
       label: 'Stage',
-      workspaceId: '4566206088345859753',
       smokeAuthorization: 'main',
     });
     expect(getTarget('refs/heads/main', '53444-devsiteapp')).to.include({
       label: 'Production',
-      workspaceId: '4566206088345859752',
       smokeAuthorization: undefined,
     });
   });
@@ -44,6 +43,45 @@ describe('Deployment targets', () => {
     expect(() => {
       getTarget('refs/heads/stage', '53444-devsiteapp');
     }).to.throw('Wrong Runtime namespace for Stage');
+  });
+});
+
+describe('Deployment configuration', () => {
+  const config = (overrides = {}) => ({
+    GITHUB_REF: 'refs/heads/main',
+    AIO_RUNTIME_NAMESPACE: '53444-devsiteapp',
+    AIO_PROJECT_ID: '111',
+    AIO_PROJECT_NAME: 'DevsiteApp',
+    AIO_PROJECT_ORG_ID: '222',
+    AIO_PROJECT_ORG_IMS__ORG__ID: 'org@AdobeOrg',
+    AIO_PROJECT_WORKSPACE_ID: '333',
+    AIO_PROJECT_WORKSPACE_NAME: 'Production',
+    AIO_RUNTIME_AUTH: 'auth',
+    CLIENT_ID: 'client',
+    CLIENT_SECRET: 'secret',
+    ...overrides,
+  });
+
+  it('accepts complete variables and secrets for the branch target', () => {
+    expect(checkConfig(config())).to.include({ label: 'Production' });
+  });
+
+  it('rejects variables for the wrong target or missing values', () => {
+    expect(() => {
+      checkConfig(config({ AIO_RUNTIME_NAMESPACE: '53444-devsiteapp-stage' }));
+    }).to.throw('Wrong Runtime namespace for Production');
+    expect(() => {
+      checkConfig(config({ AIO_PROJECT_WORKSPACE_NAME: 'Stage' }));
+    }).to.throw('Wrong workspace for Production');
+    expect(() => {
+      checkConfig(config({ AIO_PROJECT_WORKSPACE_ID: '' }));
+    }).to.throw('Missing Production variable for AIO_PROJECT_WORKSPACE_ID');
+    expect(() => {
+      checkConfig(config({ AIO_PROJECT_ID: 'abc' }));
+    }).to.throw('Invalid Production AIO_PROJECT_ID');
+    expect(() => {
+      checkConfig(config({ CLIENT_SECRET: ' ' }));
+    }).to.throw('Missing Production secret for CLIENT_SECRET');
   });
 });
 
