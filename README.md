@@ -75,11 +75,10 @@ these as repository secrets. The workflow never falls back to the legacy
 
 #### Deployment variables
 Non-secret Devsite Project settings are GitHub Actions variables, not workflow code.
-Shared repository variables:
+Set all of them on each of the `stage` and `production` environments, not as
+repository variables:
 - `DEVSITE_PROJECT_ID`, `DEVSITE_PROJECT_NAME`
 - `DEVSITE_ORG_ID`, `DEVSITE_IMS_ORG_ID`
-
-Variables on each of the `stage` and `production` environments:
 - `DEVSITE_RUNTIME_NAMESPACE`
 - `DEVSITE_WORKSPACE_ID`
 - `DEVSITE_WORKSPACE_NAME` (`Stage` or `Production`)
