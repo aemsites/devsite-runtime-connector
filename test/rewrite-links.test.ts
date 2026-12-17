@@ -468,6 +468,11 @@ describe('rewrite-links', () => {
         expected: '/dev-docs-reference/blocks/redoclyapiblock/redocly-api-block-default?aio_external&next=../target',
       },
       {
+        name: 'rewrite a root-relative Markdown link with a query string and fragment',
+        href: '/blocks/redoclyapiblock/redocly-api-block-default.md?view=full#section',
+        expected: '/dev-docs-reference/blocks/redoclyapiblock/redocly-api-block-default?view=full#section',
+      },
+      {
         name: 'keep the directory slash, query, and fragment when rewriting index.md',
         href: '../redoclyapiblock/index.md?next=./folder/../target.md#section',
         expected: '/dev-docs-reference/blocks/redoclyapiblock/?next=./folder/../target.md#section',
