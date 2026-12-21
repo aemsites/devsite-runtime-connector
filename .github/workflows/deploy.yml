@@ -31,14 +31,14 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.repository == 'aemsites/devsite-runtime-connector'
     environment: production
     env:
-      AIO_RUNTIME_NAMESPACE: 53444-devsiteapp
+      AIO_RUNTIME_NAMESPACE: ${{ vars.DEVSITE_RUNTIME_NAMESPACE }}
       AIO_RUNTIME_APIHOST: https://adobeioruntime.net
-      AIO_PROJECT_ID: "4566206088345806961"
-      AIO_PROJECT_NAME: DevsiteApp
-      AIO_PROJECT_ORG_ID: "53444"
-      AIO_PROJECT_ORG_IMS__ORG__ID: BA3E5257595416580A495C6D@AdobeOrg
-      AIO_PROJECT_WORKSPACE_ID: "4566206088345859752"
-      AIO_PROJECT_WORKSPACE_NAME: Production
+      AIO_PROJECT_ID: ${{ vars.DEVSITE_PROJECT_ID }}
+      AIO_PROJECT_NAME: ${{ vars.DEVSITE_PROJECT_NAME }}
+      AIO_PROJECT_ORG_ID: ${{ vars.DEVSITE_ORG_ID }}
+      AIO_PROJECT_ORG_IMS__ORG__ID: ${{ vars.DEVSITE_IMS_ORG_ID }}
+      AIO_PROJECT_WORKSPACE_ID: ${{ vars.DEVSITE_WORKSPACE_ID }}
+      AIO_PROJECT_WORKSPACE_NAME: ${{ vars.DEVSITE_WORKSPACE_NAME }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -52,18 +52,7 @@ jobs:
           AIO_RUNTIME_AUTH: ${{ secrets.DEVSITE_PROD_RUNTIME_AUTH }}
           CLIENT_ID: ${{ secrets.DEVSITE_PROD_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.DEVSITE_PROD_CLIENT_SECRET }}
-        run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
-          assert.equal(process.env.AIO_RUNTIME_NAMESPACE, '53444-devsiteapp');
-          assert.equal(process.env.AIO_PROJECT_ID, '4566206088345806961');
-          assert.equal(process.env.AIO_PROJECT_WORKSPACE_ID, '4566206088345859752');
-          assert.equal(process.env.AIO_PROJECT_WORKSPACE_NAME, 'Production');
-          for (const name of ['AIO_RUNTIME_AUTH', 'CLIENT_ID', 'CLIENT_SECRET']) {
-            assert.ok(process.env[name]?.trim(), `Missing Production secret for ${name}`);
-          }
-          NODE
+        run: node .github/scripts/check-config.js
       - run: npm ci
       - name: Prepare Production manifest
         run: node .github/scripts/prepare-manifest.js
@@ -85,23 +74,3 @@ jobs:
         env:
           AIO_RUNTIME_AUTH: ${{ secrets.DEVSITE_PROD_RUNTIME_AUTH }}
         run: node .github/scripts/verify-deploy.js
-
-  release:
-    name: Release
-    runs-on: ubuntu-latest
-    needs: deploy
-    permissions:
-      id-token: write
-      contents: write  # semantic-release-dry verifies the write permissions
-      issues: read # needed by semantic-release
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - name: Use Node.js LTS (Krypton)
-        uses: actions/setup-node@v6
-        with:
-          node-version: "lts/krypton"
-      - run: npm ci
-      - name: Semantic Release
-        run: npx semantic-release
