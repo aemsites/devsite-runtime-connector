@@ -24,6 +24,7 @@ import remarkFrontmatter from 'remark-frontmatter';
 interface MarkdownNode {
   type: string;
   name?: string;
+  align?: unknown[];
   attributes?: Array<{ type: string; name: string; value: unknown }>;
   position?: { start: { offset: number }; end: { offset: number } };
   children?: MarkdownNode[];
@@ -47,35 +48,58 @@ function isMergedCellsTable(node: MarkdownNode | undefined, next: MarkdownNode |
     .some((variant) => variant.trim() === 'merged-cells');
 }
 
-function addColumnSpans(table: MarkdownNode, markdown: string) {
-  // GFM parses a double-pipe marker as an empty cell, so inspect its source before positions are removed.
-  table.children?.forEach((row) => {
-    const cells = row.children || [];
-    for (let i = 0; i < cells.length; i += 1) {
-      const cell = cells[i];
-      if (cell.children?.length === 0 && cell.position) {
-        const rawCell = markdown.slice(cell.position.start.offset, cell.position.end.offset);
-        if (rawCell.includes('||')) {
-          let firstMarker = i;
-          while (firstMarker > 0 && cells[firstMarker - 1].children?.length === 0) {
-            firstMarker -= 1;
-          }
-          if (firstMarker > 0) {
-            const span = i - firstMarker + 1;
-            for (let markerIndex = firstMarker; markerIndex <= i; markerIndex += 1) {
-              const markerCell = cells[markerIndex];
-              markerCell.data = {
-                ...markerCell.data,
-                hProperties: {
-                  ...markerCell.data?.hProperties,
-                  'data-colspan-marker': markerIndex === firstMarker ? span : 0,
-                },
-              };
-            }
-          }
-        }
+interface SpanCell {
+  node: MarkdownNode;
+  colSpan: number;
+  rowSpan: number;
+  continuesRow: boolean;
+}
+
+function setCellProperties(cell: MarkdownNode, properties: Record<string, unknown>) {
+  cell.data = { ...cell.data, hProperties: { ...cell.data?.hProperties, ...properties } };
+}
+
+function addCellSpans(table: MarkdownNode, markdown: string) {
+  let previousRow = new Map<number, SpanCell>();
+  const width = table.align?.length;
+
+  table.children?.forEach((row, rowIndex) => {
+    const currentRow = new Map<number, SpanCell>();
+    let anchor: SpanCell | undefined;
+
+    // Source positions distinguish || from a spaced empty cell, and ^^ from escaped carets.
+    row.children?.slice(0, width).forEach((cell, column) => {
+      const { position } = cell;
+      if (anchor && position && cell.children?.length === 0
+        && markdown.startsWith('||', position.start.offset)) {
+        anchor.colSpan += 1;
+        setCellProperties(cell, { 'data-merged-cell': true });
+      } else {
+        const source = position ? markdown.slice(position.start.offset, position.end.offset) : '';
+        anchor = {
+          node: cell,
+          colSpan: 1,
+          rowSpan: 1,
+          continuesRow: /^\|?[ \t]*\^\^[ \t]*\|?$/.test(source),
+        };
+        currentRow.set(column, anchor);
       }
-    }
+    });
+
+    currentRow.forEach((cell, column) => {
+      const above = previousRow.get(column);
+      if (cell.continuesRow && above && !above.continuesRow && above.colSpan === cell.colSpan) {
+        above.rowSpan += 1;
+        setCellProperties(above.node, { rowSpan: above.rowSpan });
+        setCellProperties(cell.node, { 'data-merged-cell': true });
+        currentRow.set(column, above);
+      } else if (cell.colSpan > 1) {
+        setCellProperties(cell.node, { colSpan: cell.colSpan });
+      }
+    });
+
+    // The first row becomes the header. Row spans cannot cross into the body.
+    if (rowIndex > 0) previousRow = currentRow;
   });
 }
 
@@ -95,7 +119,7 @@ export default function toMdast(ctx: Helix.UniversalContext) {
   children.forEach((node, index) => {
     const next = children[index + 1];
     if (isMergedCellsTable(node, next)) {
-      addColumnSpans(next, converted);
+      addCellSpans(next, converted);
     }
   });
 

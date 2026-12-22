@@ -85,24 +85,13 @@ export default function toHast(ctx: Helix.UniversalContext) {
     allowDangerousHtml: true,
   } as any);
 
-  // mdast-to-hast pads rows to the original width, so remove span-marker cells after conversion.
+  // Keep the original column positions until mdast-to-hast has applied column alignment.
   visit(content.hast, 'element', (node: Element) => {
-    if (node.tagName !== 'tr') return;
-
-    const cells = node.children.filter((child): child is Element => (
-      child.type === 'element' && ['td', 'th'].includes(child.tagName)
-    ));
-    cells.forEach((cell, index) => {
-      if (!Object.hasOwn(cell.properties, 'data-colspan-marker')) return;
-
-      const span = Number(cell.properties['data-colspan-marker']);
-      const previousCell = cells[index - 1];
-      if (span > 0 && previousCell) {
-        previousCell.properties.colSpan = Number(previousCell.properties.colSpan || 1) + span;
-      }
-      delete cell.properties['data-colspan-marker'];
-      node.children.splice(node.children.indexOf(cell), 1);
-    });
+    if (node.tagName === 'tr') {
+      node.children = node.children.filter((child) => (
+        child.type !== 'element' || child.properties['data-merged-cell'] !== true
+      ));
+    }
   });
 
   content.hast = raw(content.hast);

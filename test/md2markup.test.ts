@@ -86,17 +86,67 @@ describe('md2markup', () => {
     expect(html).not.to.contain('data-variant');
   });
 
-  it('should leave untagged double-pipe cells empty', () => {
+  it('should combine body row and column spans without shifting adjacent cells', () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="merged-cells" />',
+      '',
+      '| Department | Q1 | Q2 | Q3 |',
+      '| --- | --- | --- | --- |',
+      '| Engineering | Budget || $10 |',
+      '| ^^ | ^^ || $20 |',
+      '| ^^ | $30 | $40 | $50 |',
+      '| Total ||| $150 |',
+    ].join('\n');
+
+    const html = minifyHtml(md2markup(ctx), true);
+
+    expect(html).to.contain(minifyHtml(`
+      <tbody>
+        <tr><td rowspan="3">Engineering</td><td colspan="2" rowspan="2">Budget</td><td>$10</td></tr>
+        <tr><td>$20</td></tr>
+        <tr><td>$30</td><td>$40</td><td>$50</td></tr>
+        <tr><td colspan="3">Total</td><td>$150</td></tr>
+      </tbody>
+    `));
+  });
+
+  it('should keep row markers from crossing the header and preserve spaced empty cells', () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="merged-cells" />',
+      '',
+      '| Department | Q1 | Q2 | Q3 |',
+      '| --- | --- | --- | --- |',
+      '| ^^ | | Budget ||',
+      '| Sales | | ^^ | 10 |',
+      '| \\^\\^ | | Results ||',
+    ].join('\n');
+
+    const html = minifyHtml(md2markup(ctx), true);
+
+    expect(html).to.contain(minifyHtml(`
+      <tbody>
+        <tr><td>^^</td><td></td><td colspan="2">Budget</td></tr>
+        <tr><td>Sales</td><td></td><td>^^</td><td>10</td></tr>
+        <tr><td>^^</td><td></td><td colspan="2">Results</td></tr>
+      </tbody>
+    `));
+    expect(html).not.to.contain('rowspan');
+  });
+
+  it('should leave untagged double-pipe cells empty and row markers as text', () => {
     ctx.attributes.content.md = [
       '| Column 1 | Column 2 |',
       '| --- | --- |',
       '| value ||',
+      '| ^^ | data |',
     ].join('\n');
 
     const html = md2markup(ctx);
 
     expect(html).not.to.contain('colspan');
+    expect(html).not.to.contain('rowspan');
     expect(html).to.contain('<div></div>');
+    expect(html).to.contain('<div>^^</div>');
   });
 
   it('should convert markdown to markup (partial)', async () => {
