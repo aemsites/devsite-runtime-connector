@@ -13,12 +13,35 @@
 import type { Helix } from '@adobe/helix-universal';
 import { CONTINUE, SKIP, visit } from 'unist-util-visit';
 
+interface TableSlotComponent {
+  type: string;
+  name?: string;
+  attributes?: Array<{ type: string; name: string; value: unknown }>;
+}
+
+function isExplicitTableSlot(node: unknown): node is TableSlotComponent {
+  if (!node || typeof node !== 'object') return false;
+  const component = node as TableSlotComponent;
+  return component.type === 'mdxJsxFlowElement'
+    && component.name === 'Table'
+    && component.attributes?.some((attribute) => (
+      attribute.type === 'mdxJsxAttribute'
+      && attribute.name === 'slots'
+      && attribute.value === 'table'
+    )) === true;
+}
+
 export default function wrapTableBlocks(ctx: Helix.UniversalContext) {
   const { attributes: { content: { mdast } } } = ctx;
 
-  visit(mdast, (node) => {
+  visit(mdast, (node, index, parent) => {
     if (node.type !== 'table') {
       return CONTINUE;
+    }
+    if (typeof index === 'number' && parent?.children[index - 1]
+      && isExplicitTableSlot(parent.children[index - 1])) {
+      // Keep the table as HTML inside the explicit block so EDS preserves its spans.
+      return SKIP;
     }
     const [first] = node.children;
     if (!first) {

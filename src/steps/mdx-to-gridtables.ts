@@ -94,10 +94,16 @@ export default function mdxToBlocks(ctx: Helix.UniversalContext) {
 
     // block name is the JSX nodename
     const blockName = node.name;
+    const hasTableSlot = blockName === 'Table'
+      && slots.length === 1
+      && slots[0] === 'table'
+      && mdast.children[i + 1]?.type === 'table';
 
     // Process attributes into individual rows
     const attributeRows = (node.attributes || [])
     .filter(isMdxJsxAttribute)
+    // slots and variant control the block wrapper; don't render them as data rows.
+    .filter((attribute) => !hasTableSlot || !['slots', 'variant'].includes(attribute.name))
     .map((attribute) => ({
       type: 'gtRow',
       children: [

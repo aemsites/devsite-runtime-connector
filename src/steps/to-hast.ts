@@ -20,6 +20,8 @@ import { toHast as mdast2hast, defaultHandlers, State } from 'mdast-util-to-hast
 import { raw } from 'hast-util-raw';
 import { mdast2hastGridTablesHandler, TYPE_TABLE } from '@adobe/mdast-util-gridtables';
 import { toString } from 'hast-util-to-string';
+import { visit } from 'unist-util-visit';
+import type { Element } from 'hast';
 
 /**
  * Converts text to a URL-friendly slug for use as heading IDs.
@@ -82,6 +84,26 @@ export default function toHast(ctx: Helix.UniversalContext) {
     },
     allowDangerousHtml: true,
   } as any);
+
+  // mdast-to-hast pads rows to the original width, so remove span-marker cells after conversion.
+  visit(content.hast, 'element', (node: Element) => {
+    if (node.tagName !== 'tr') return;
+
+    const cells = node.children.filter((child): child is Element => (
+      child.type === 'element' && ['td', 'th'].includes(child.tagName)
+    ));
+    cells.forEach((cell, index) => {
+      if (!Object.hasOwn(cell.properties, 'data-colspan-marker')) return;
+
+      const span = Number(cell.properties['data-colspan-marker']);
+      const previousCell = cells[index - 1];
+      if (span > 0 && previousCell) {
+        previousCell.properties.colSpan = Number(previousCell.properties.colSpan || 1) + span;
+      }
+      delete cell.properties['data-colspan-marker'];
+      node.children.splice(node.children.indexOf(cell), 1);
+    });
+  });
 
   content.hast = raw(content.hast);
 }

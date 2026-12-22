@@ -68,6 +68,37 @@ describe('md2markup', () => {
     await runTest('table');
   });
 
+  it('should preserve a column span in an explicitly opted-in Table slot', () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="block-example, merged-cells" />',
+      '',
+      '| section-metadata ||',
+      '| --- | --- |',
+      '| style | dark |',
+    ].join('\n');
+
+    const html = md2markup(ctx);
+
+    expect(html).to.contain('class="table block-example merged-cells"');
+    expect(html).to.contain('<th colspan="2">section-metadata</th>');
+    expect(html).to.contain('<td>style</td>');
+    expect(html).not.to.contain('data-slots');
+    expect(html).not.to.contain('data-variant');
+  });
+
+  it('should leave untagged double-pipe cells empty', () => {
+    ctx.attributes.content.md = [
+      '| Column 1 | Column 2 |',
+      '| --- | --- |',
+      '| value ||',
+    ].join('\n');
+
+    const html = md2markup(ctx);
+
+    expect(html).not.to.contain('colspan');
+    expect(html).to.contain('<div></div>');
+  });
+
   it('should convert markdown to markup (partial)', async () => {
     await runTest('partial', undefined, '/b2b/company-users.md');
   });
