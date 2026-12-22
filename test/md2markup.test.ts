@@ -86,6 +86,29 @@ describe('md2markup', () => {
     expect(html).not.to.contain('data-variant');
   });
 
+  it('should render a Table slot without merged-cells as it does today', () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="block-example" />',
+      '',
+      '| section-metadata | |',
+      '| --- | --- |',
+      '| Style | ^^ |',
+    ].join('\n');
+
+    const html = minifyHtml(md2markup(ctx), true);
+
+    expect(html).to.equal(minifyHtml(`
+      <div><div class="table block-example">
+        <div><div><pre><code>data-slots=table</code></pre></div></div>
+        <div><div><pre><code>data-variant=block-example</code></pre></div></div>
+        <div><div><table>
+          <thead><tr><th>Table</th><th></th></tr></thead>
+          <tbody><tr><td>section-metadata</td><td></td></tr><tr><td>Style</td><td>^^</td></tr></tbody>
+        </table></div></div>
+      </div></div>
+    `, true));
+  });
+
   it('should combine body row and column spans without shifting adjacent cells', () => {
     ctx.attributes.content.md = [
       '<Table slots="table" variant="merged-cells" />',

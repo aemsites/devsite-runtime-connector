@@ -19,16 +19,22 @@ interface TableSlotComponent {
   attributes?: Array<{ type: string; name: string; value: unknown }>;
 }
 
-function isExplicitTableSlot(node: unknown): node is TableSlotComponent {
+function getAttribute(component: TableSlotComponent, name: string) {
+  const attribute = component.attributes?.find((item) => (
+    item.type === 'mdxJsxAttribute' && item.name === name
+  ));
+  return typeof attribute?.value === 'string' ? attribute.value : undefined;
+}
+
+function isMergedCellsTableSlot(node: unknown): node is TableSlotComponent {
   if (!node || typeof node !== 'object') return false;
   const component = node as TableSlotComponent;
   return component.type === 'mdxJsxFlowElement'
     && component.name === 'Table'
-    && component.attributes?.some((attribute) => (
-      attribute.type === 'mdxJsxAttribute'
-      && attribute.name === 'slots'
-      && attribute.value === 'table'
-    )) === true;
+    && getAttribute(component, 'slots') === 'table'
+    && String(getAttribute(component, 'variant') || '')
+      .split(',')
+      .some((variant) => variant.trim() === 'merged-cells');
 }
 
 export default function wrapTableBlocks(ctx: Helix.UniversalContext) {
@@ -39,8 +45,8 @@ export default function wrapTableBlocks(ctx: Helix.UniversalContext) {
       return CONTINUE;
     }
     if (typeof index === 'number' && parent?.children[index - 1]
-      && isExplicitTableSlot(parent.children[index - 1])) {
-      // Keep the table as HTML inside the explicit block so EDS preserves its spans.
+      && isMergedCellsTableSlot(parent.children[index - 1])) {
+      // Keep the table as HTML inside the merged-cells block so EDS preserves its spans.
       return SKIP;
     }
     const [first] = node.children;
