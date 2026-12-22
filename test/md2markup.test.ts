@@ -80,6 +80,220 @@ describe('md2markup', () => {
     await runTest('table');
   });
 
+  it('should preserve a column span in an explicitly opted-in Table slot', async () => {
+    ctx.attributes.content.md = [
+      '<Table slots=" table " variant="block-example, merged-cells" />',
+      '',
+      '| section-metadata ||',
+      '| --- | --- |',
+      '| style | dark |',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.equal(minifyHtml(`
+      <div><div class="table block-example merged-cells">
+        <div><div><pre><code>data-slots= table </code></pre></div></div>
+        <div><div><pre><code>data-variant=block-example, merged-cells</code></pre></div></div>
+        <div><div><table>
+          <thead><tr><th colspan="2">section-metadata</th></tr></thead>
+          <tbody><tr><td>style</td><td>dark</td></tr></tbody>
+        </table></div></div>
+      </div></div>
+    `, true));
+  });
+
+  it('should leave the legacy table markup unchanged when the opt-in tag is nested', async () => {
+    ctx.attributes.content.md = [
+      '> <Table slots="table" variant="merged-cells" />',
+      '>',
+      '> | Header | Value |',
+      '> | --- | --- |',
+      '> | Row ||',
+      '> | ^^ | Next |',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.equal(minifyHtml(`
+      <blockquote><div></div><table>
+        <thead><tr><th>Table</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>Header</td><td>Value</td></tr>
+          <tr><td>Row</td><td></td></tr>
+          <tr><td>^^</td><td>Next</td></tr>
+        </tbody>
+      </table></blockquote>
+    `, true));
+  });
+
+  it('should not merge cells in a Table slot without merged-cells', async () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="block-example" />',
+      '',
+      '| section-metadata ||',
+      '| --- | --- |',
+      '| Style | ^^ |',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.equal(minifyHtml(`
+      <div><div class="table block-example">
+        <div><div><pre><code>data-slots=table</code></pre></div></div>
+        <div><div><pre><code>data-variant=block-example</code></pre></div></div>
+        <div><div><table>
+          <thead><tr><th>Table</th><th></th></tr></thead>
+          <tbody><tr><td>section-metadata</td><td></td></tr><tr><td>Style</td><td>^^</td></tr></tbody>
+        </table></div></div>
+      </div></div>
+    `, true));
+  });
+
+  it('should combine body row and column spans without shifting adjacent cells', async () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="merged-cells" />',
+      '',
+      '| Department | Q1 | Q2 | Q3 |',
+      '| --- | --- | --- | --- |',
+      '| Engineering | Budget || $10 |',
+      '| ^^ | ^^ || $20 |',
+      '| ^^ | $30 | $40 | $50 |',
+      '| Total ||| $150 |',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.contain(minifyHtml(`
+      <tbody>
+        <tr><td rowspan="3">Engineering</td><td colspan="2" rowspan="2">Budget</td><td>$10</td></tr>
+        <tr><td>$20</td></tr>
+        <tr><td>$30</td><td>$40</td><td>$50</td></tr>
+        <tr><td colspan="3">Total</td><td>$150</td></tr>
+      </tbody>
+    `));
+  });
+
+  it('should keep column alignment in merged cells', async () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="merged-cells" />',
+      '',
+      '| A | B | C |',
+      '| --- | :---: | ---: |',
+      '| 1 | 2 ||',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.contain(minifyHtml(`
+      <thead><tr><th>A</th><th align="center">B</th><th align="right">C</th></tr></thead>
+      <tbody><tr><td>1</td><td colspan="2" align="center">2</td></tr></tbody>
+    `));
+  });
+
+  it('should keep row markers from crossing the header and preserve spaced empty cells', async () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="merged-cells" />',
+      '',
+      '| Department | Q1 | Q2 | Q3 |',
+      '| --- | --- | --- | --- |',
+      '| ^^ | | Budget ||',
+      '| ^^ | | ^^ | 10 |',
+      '| Sales | | Results | \\^\\^ |',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.contain(minifyHtml(`
+      <tbody>
+        <tr><td>^^</td><td></td><td colspan="2">Budget</td></tr>
+        <tr><td>^^</td><td></td><td>^^</td><td>10</td></tr>
+        <tr><td>Sales</td><td></td><td>Results</td><td>^^</td></tr>
+      </tbody>
+    `));
+    expect(html).not.to.contain('rowspan');
+  });
+
+  it('should keep text between the opt-in tag and the table', async () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="merged-cells" />',
+      '',
+      'Intro text',
+      '',
+      '| A | B |',
+      '| --- | --- |',
+      '| 1 | 2 |',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.contain('Intro text');
+  });
+
+  it('should pad short rows', async () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="merged-cells" />',
+      '',
+      '| A | B | C |',
+      '| --- | --- | --- |',
+      '| One ||',
+      '| ^^ ||',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.contain(minifyHtml(`
+      <tbody>
+        <tr><td colspan="2" rowspan="2">One</td><td></td></tr>
+        <tr><td></td></tr>
+      </tbody>
+    `));
+  });
+
+  it('should drop cells beyond the header width like other tables', async () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="merged-cells" />',
+      '',
+      '| A | B |',
+      '| --- | --- |',
+      '| 1 | 2 | 3 |',
+      '| 4 | 5 ||',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.contain('<tbody><tr><td>1</td><td>2</td></tr><tr><td>4</td><td>5</td></tr></tbody>');
+  });
+
+  it('should merge rows when the last marker has trailing whitespace', async () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="merged-cells" />',
+      '',
+      '| A | B |',
+      '| --- | --- |',
+      '| 1 | 2 |',
+      '| 3 | ^^ | \t',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.contain('<tr><td>1</td><td rowspan="2">2</td></tr><tr><td>3</td></tr>');
+  });
+
+  it('should leave an empty cell when a row starts with a column marker', async () => {
+    ctx.attributes.content.md = [
+      '<Table slots="table" variant="merged-cells" />',
+      '',
+      '| A | B |',
+      '| --- | --- |',
+      '|| 1 |',
+    ].join('\n');
+
+    const html = minifyHtml(await md2markup(ctx), true);
+
+    expect(html).to.contain('<tbody><tr><td></td><td>1</td></tr></tbody>');
+  });
+
   it('should convert markdown to markup (partial)', async () => {
     await runTest('partial', undefined, '/b2b/company-users.md');
   });

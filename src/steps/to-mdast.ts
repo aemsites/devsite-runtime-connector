@@ -13,13 +13,35 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-call */
 
 import { Helix } from '@adobe/helix-universal';
-import { unified } from 'unified';
+import { unified, type Processor } from 'unified';
 import remarkParse from 'remark-parse';
 import { dereference, remarkGfmNoLink } from '@adobe/helix-markdown-support';
 import remarkGridTable from '@adobe/remark-gridtables';
 import { removePosition } from 'unist-util-remove-position';
 import remarkMdx from 'remark-mdx';
 import remarkFrontmatter from 'remark-frontmatter';
+import type { CompileContext, Token } from 'mdast-util-from-markdown';
+
+declare module 'mdast' {
+  interface TableCellData {
+    source?: string;
+  }
+}
+
+// The parsed tree can't tell `||` from `| |` or `^^` from `\^\^`, so keep each cell's source.
+function remarkTableCellSource(this: Processor) {
+  function enterCell(this: CompileContext, token: Token) {
+    this.enter({
+      type: 'tableCell',
+      children: [],
+      data: { source: this.sliceSerialize(token) },
+    }, token);
+  }
+
+  this.data().fromMarkdownExtensions.push({
+    enter: { tableData: enterCell, tableHeader: enterCell },
+  });
+}
 
 export default function toMdast(ctx: Helix.UniversalContext) {
   const { content } = ctx.attributes;
@@ -30,6 +52,7 @@ export default function toMdast(ctx: Helix.UniversalContext) {
     .use(remarkFrontmatter)
     .use(remarkMdx)
     .use(remarkGfmNoLink)
+    .use(remarkTableCellSource) // must come after remarkGfmNoLink
     .use(remarkGridTable)
     .parse(converted);
 
