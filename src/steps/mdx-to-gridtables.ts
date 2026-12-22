@@ -12,7 +12,10 @@
 
 import { Helix } from '@adobe/helix-universal';
 import type { MdxJsxFlowElement, MdxJsxAttribute, MdxJsxExpressionAttribute } from 'mdast-util-mdx-jsx';
-import type { RootContent } from 'mdast';
+import type {
+  AlignType, RootContent, Table, TableCell,
+} from 'mdast';
+import { toBlockCSSClassNames } from './create-page-blocks.js';
 import { resolve } from './rewrite-links.js';
 
 function makeGridTableRow(cells: RootContent[]): RootContent {
@@ -58,6 +61,70 @@ function listToMatrix<T>(list: T[], width: number): T[][] {
   return matrix;
 }
 
+interface GridTableCell {
+  type: 'gtCell';
+  children: TableCell['children'];
+  align?: AlignType;
+  colSpan?: number;
+  rowSpan?: number;
+}
+
+interface RowCellEntry {
+  cell: GridTableCell;
+  hasRowSpanMarker: boolean;
+}
+
+function toMergedCellsTable(table: Table) {
+  let previousRow = new Map<number, RowCellEntry>();
+
+  // Skip the block name row added by wrapTableBlocks.
+  const rows = table.children.slice(1).map((row, rowIndex) => {
+    const currentRow = new Map<number, RowCellEntry>();
+    let colSpanAnchor: RowCellEntry | undefined;
+    const width = table.align?.length ?? row.children.length;
+    const rowCells = Array.from({ length: width }, (_, column) => row.children[column]);
+
+    rowCells.forEach((cell, column) => {
+      const source = cell?.data?.source ?? '';
+      // Only a row's last cell includes its right pipe, so `||` is just `|` in the other cells.
+      if (colSpanAnchor && (source === '|' || source.startsWith('||'))) {
+        colSpanAnchor.cell.colSpan = (colSpanAnchor.cell.colSpan ?? 1) + 1;
+      } else {
+        const align = table.align?.[column];
+        colSpanAnchor = {
+          cell: { type: 'gtCell', children: cell?.children ?? [], ...(align && { align }) },
+          hasRowSpanMarker: /^\|?[ \t]*\^\^[ \t]*\|?[ \t]*$/.test(source),
+        };
+        currentRow.set(column, colSpanAnchor);
+      }
+    });
+
+    const cells: GridTableCell[] = [];
+    currentRow.forEach((current, column) => {
+      const above = previousRow.get(column);
+      if (current.hasRowSpanMarker && above && !above.hasRowSpanMarker
+        && (above.cell.colSpan ?? 1) === (current.cell.colSpan ?? 1)) {
+        above.cell.rowSpan = (above.cell.rowSpan ?? 1) + 1;
+        // Keep the original cell in the map so the next row can extend the same span.
+        currentRow.set(column, above);
+      } else {
+        cells.push(current.cell);
+      }
+    });
+
+    if (rowIndex > 0) previousRow = currentRow;
+    return { type: 'gtRow', children: cells };
+  });
+
+  return {
+    type: 'gridTable',
+    children: [
+      { type: 'gtHeader', children: rows.slice(0, 1) },
+      { type: 'gtBody', children: rows.slice(1) },
+    ],
+  } as unknown as RootContent;
+}
+
 export default function mdxToBlocks(ctx: Helix.UniversalContext) {
   const { content: { mdast } } = ctx.attributes;
   const { log } = ctx;
@@ -94,6 +161,7 @@ export default function mdxToBlocks(ctx: Helix.UniversalContext) {
 
     // block name is the JSX nodename
     const blockName = node.name;
+    let blockHeader = `${blockName} (${variants})`;
 
     // Process attributes into individual rows
     const attributeRows = (node.attributes || [])
@@ -115,6 +183,20 @@ export default function mdxToBlocks(ctx: Helix.UniversalContext) {
 
     const totalSlots = repeat * slots.length;
     let slotsToInsert = mdast.children.slice(i + 1, i + 1 + totalSlots);
+    if (blockName === 'Table') {
+      const [blockClass, ...variantClasses] = toBlockCSSClassNames(blockHeader);
+      if (variantClasses.includes('merged-cells')) {
+        const [tableSlot] = slotsToInsert;
+        if (blockClass === 'table' && totalSlots === 1
+          && slots[0] === 'table' && tableSlot?.type === 'table') {
+          slotsToInsert = [toMergedCellsTable(tableSlot)];
+        } else {
+          const remainingVariants = variantClasses.filter((variant) => variant !== 'merged-cells');
+          blockHeader = `${blockClass} (${remainingVariants.join(', ')})`;
+          log.warn('Ignoring merged-cells on Table: use variant="merged-cells" and one slots="table" slot followed by a pipe table.');
+        }
+      }
+    }
 
     // Helper function to recursively resolve image URLs in nodes
     const resolveImagesInNode = (nodeItem: any): any => {
@@ -168,7 +250,7 @@ export default function mdxToBlocks(ctx: Helix.UniversalContext) {
                   children: [
                     {
                       type: 'text',
-                      value: `${blockName} (${variants})`,
+                      value: blockHeader,
                     },
                   ],
                 },
