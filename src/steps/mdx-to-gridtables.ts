@@ -12,7 +12,9 @@
 
 import { Helix } from '@adobe/helix-universal';
 import type { MdxJsxFlowElement, MdxJsxAttribute, MdxJsxExpressionAttribute } from 'mdast-util-mdx-jsx';
-import type { RootContent } from 'mdast';
+import type {
+  AlignType, RootContent, Table, TableCell,
+} from 'mdast';
 import { resolve } from './rewrite-links.js';
 
 function makeGridTableRow(cells: RootContent[]): RootContent {
@@ -56,6 +58,69 @@ function listToMatrix<T>(list: T[], width: number): T[][] {
   }
 
   return matrix;
+}
+
+interface GridTableCell {
+  type: 'gtCell';
+  children: TableCell['children'];
+  align?: AlignType;
+  colSpan?: number;
+  rowSpan?: number;
+}
+
+interface CellEntry {
+  cell: GridTableCell;
+  continuesRow: boolean;
+}
+
+function toMergedCellsTable(table: Table) {
+  let previousRow = new Map<number, CellEntry>();
+
+  // Skip the block name row added by wrapTableBlocks.
+  const rows = table.children.slice(1).map((row, rowIndex) => {
+    const currentRow = new Map<number, CellEntry>();
+    let anchor: CellEntry | undefined;
+    const width = table.align?.length ?? row.children.length;
+    const rowCells = Array.from({ length: width }, (_, column) => row.children[column]);
+
+    rowCells.forEach((cell, column) => {
+      const source = cell?.data?.source ?? '';
+      // Only a row's last cell includes its right pipe, so `||` is just `|` in the other cells.
+      if (anchor && (source === '|' || source.startsWith('||'))) {
+        anchor.cell.colSpan = (anchor.cell.colSpan ?? 1) + 1;
+      } else {
+        const align = table.align?.[column];
+        anchor = {
+          cell: { type: 'gtCell', children: cell?.children ?? [], ...(align && { align }) },
+          continuesRow: /^\|?[ \t]*\^\^[ \t]*\|?[ \t]*$/.test(source),
+        };
+        currentRow.set(column, anchor);
+      }
+    });
+
+    const cells: GridTableCell[] = [];
+    currentRow.forEach((current, column) => {
+      const above = previousRow.get(column);
+      if (current.continuesRow && above && !above.continuesRow
+        && (above.cell.colSpan ?? 1) === (current.cell.colSpan ?? 1)) {
+        above.cell.rowSpan = (above.cell.rowSpan ?? 1) + 1;
+        currentRow.set(column, above);
+      } else {
+        cells.push(current.cell);
+      }
+    });
+
+    if (rowIndex > 0) previousRow = currentRow;
+    return { type: 'gtRow', children: cells };
+  });
+
+  return {
+    type: 'gridTable',
+    children: [
+      { type: 'gtHeader', children: rows.slice(0, 1) },
+      { type: 'gtBody', children: rows.slice(1) },
+    ],
+  } as unknown as RootContent;
 }
 
 export default function mdxToBlocks(ctx: Helix.UniversalContext) {
@@ -115,6 +180,12 @@ export default function mdxToBlocks(ctx: Helix.UniversalContext) {
 
     const totalSlots = repeat * slots.length;
     let slotsToInsert = mdast.children.slice(i + 1, i + 1 + totalSlots);
+    if (blockName === 'Table' && slots.length === 1 && slots[0] === 'table'
+      && variants.split(',').some((variant) => variant.trim() === 'merged-cells')) {
+      slotsToInsert = slotsToInsert.map((slot) => (
+        slot.type === 'table' ? toMergedCellsTable(slot) : slot
+      ));
+    }
 
     // Helper function to recursively resolve image URLs in nodes
     const resolveImagesInNode = (nodeItem: any): any => {
