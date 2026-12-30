@@ -19,7 +19,8 @@ function childNodes(node) {
   return node.children.filter((n) => n.type === 'element');
 }
 
-function toBlockCSSClassNames(text) {
+/** @param {string} text */
+export function toBlockCSSClassNames(text) {
   if (!text) {
     return [];
   }
